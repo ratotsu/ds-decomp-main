@@ -1,0 +1,258 @@
+Phantasy Star 0 ARM7 SPI transaction reconstruction
+====================================================
+
+Evidence paths
+--------------
+
+ARM7 instructions:
+  work/experiments/arm7-mode0-investigation/disassembly/arm7_full_arm_mode.txt
+  Runtime/load base: 0x02380000.
+
+ARM7 register inventory cross-check:
+  work/experiments/arm7-operation6-independent-audit/register_accesses.txt
+
+ARM9 request/copy evidence:
+  work/experiments/baseline-001/disassembly/_dsd_gap@main_0.s
+  Prior byte-flow trace:
+  work/experiments/operation6-data-origin/REPORT.md
+
+All addresses and values below are ROM-derived unless explicitly marked
+"hardware documentation".
+
+1. ARM9 request construction
+---------------------------
+
+The startup caller is func_020C4564.
+
+Preflight:
+  At 0x020C4636, func_020C4564 calls func_0205616C.
+  In func_0205616C:
+    - 0x020561FC calls func_02056A34 with operation 2 and count 1.
+    - 0x02056208 stores zero in descriptor +0x0C.
+    - 0x02056210-0x02056214 sets descriptor +0x10 to manager+0x120.
+    - 0x0205621C-0x02056224 sets descriptor +0x14 to 1 and operation to 6.
+    - 0x0205622C calls func_02056A34 with operation 6 and count 1.
+  The one-byte output goes to manager+0x120 (`0x02116CA0`). The helper's
+  return value is a transfer-status result; this caller does not read that
+  sampled byte as the 16-byte signature response.
+
+Sixteen-byte request:
+  In func_020C4564, the instructions at `0x020C4662-0x020C4674` set the
+  operation-6 source/setup input to zero, destination to local `sp+4`, and
+  count to `0x10`, then call func_020C4BD0. The ARM9 transfer path uses
+  `0x02116CA0` as its ARM7 staging destination and copies 16 bytes to `sp+4`
+  only after the manager reports status zero.
+
+The initial operation-2 request is a separate request. The following
+one-byte operation-6 preflight is also a separate operation-6 handler call;
+its hardware consequences beyond the observed SPI writes are unknown.
+
+2. Worker dispatch and readiness
+-------------------------------
+
+Worker `0x0238B4A0`:
+  - Clears descriptor status at `0x0238B520-0x0238B528`.
+  - Checks the operation permission bit in descriptor +0x58.
+  - Selects operation 6 at `0x0238B570`.
+  - Loads descriptor +0x0C, +0x10, and +0x14 at `0x0238B5BC-0x0238B5C4`
+    into `r0`, `r1`, and `r2`, then calls `0x0238ACEC` at `0x0238B5C8`.
+
+The handler uses:
+  `r0` = setup input (zero for the startup requests)
+  `r1` = destination
+  `r2` = payload count (1 or 16)
+
+At `0x0238ACFC`, handler `0x0238ACEC` calls readiness helper `0x0238AA0C`.
+The helper calls `0x0238A914(0,0x32)`, then tests a state value. If it sees
+4, it changes it to 6 and returns zero; `BEQ` at `0x0238AD04` then skips the
+formatter and payload transfer. This is a no-write possibility, not proof
+that a runtime request takes it. The worker had cleared status first, so
+this early return does not itself make the descriptor status nonzero.
+
+3. Setup-byte construction
+--------------------------
+
+Handler `0x0238ACEC`:
+  - Reads formatter mode `m` from the state object at `[state+0x28]` via
+    instructions `0x0238AD08-0x0238AD18`.
+  - Sets selector 3 at `0x0238AD1C`.
+  - Sets the shared transaction count to `m + 1 + N` at
+    `0x0238AD20-0x0238AD28`, where N is the payload count.
+  - Calls formatter `0x0238ABF4` at `0x0238AD2C`.
+
+Formatter `0x0238ABF4` checks `m` against 1, 2, and 3 at
+`0x0238AC04-0x0238AC18`. For all three cases, with source input 0 and selector
+3, the word it stores at `[sp]` is `0x00000003`. It calls helper
+`0x0238AA48` at `0x0238AC80` with count `m+1` and setup callback
+`0x0238AB0C`.
+
+Outgoing setup bytes, low byte first:
+
+| Mode `m` | Count `m+1` | Halfword values written to A2 | Evidence |
+|---:|---:|---|---|
+| 1 | 2 | `0x0003`, `0x0000` -> bytes `03 00` | Formatter case at `0x0238AC20-0x0238AC38`; callback at `0x0238AB1C-0x0238AB20` |
+| 2 | 3 | `0x0003`, `0x0000`, `0x0000` -> `03 00 00` | Formatter case at `0x0238AC3C-0x0238AC50`; same callback |
+| 3 | 4 | `0x0003`, then three `0x0000` -> `03 00 00 00` | Formatter case at `0x0238AC54-0x0238AC6C`; same callback |
+
+The code path reviewed does not establish the runtime value of `m`. For values
+other than 1, 2, or 3, control reaches `0x0238AC70` without any of the three
+visible stores of the local setup word; the contents and intended behavior of
+that path are UNKNOWN. Do not assume one of the three normal cases without
+establishing the runtime field.
+
+Setup callback `0x0238AB0C`:
+  - `0x0238AB14` loads the setup-byte pointer.
+  - `0x0238AB1C` loads one byte; `0x0238AB20` writes it as a halfword to A2.
+  - `0x0238AB24-0x0238AB2C` advances the source pointer.
+  - `0x0238AB34-0x0238AB3C` polls A0 while bit `0x80` is set.
+  - `0x0238AB44` reads a halfword from A2 and stores it on the stack; that
+    sampled setup-phase value is not stored in the payload destination.
+
+4. Payload phase, byte by byte
+------------------------------
+
+After setup, `0x0238ACEC` calls `0x0238AA48` at `0x0238AD40` with destination
+and count N, using callback pointer `0x038028E4`, which maps to ARM-state code
+`0x0238AACC`.
+
+For each of N iterations:
+  1. Helper `0x0238AA48` polls A0 at `0x0238AA80-0x0238AA88`; it repeats while
+     `(A0 & 0x80) != 0`.
+  2. Callback `0x0238AACC` writes halfword zero to A2 at `0x0238AAD4`.
+  3. Callback polls A0 at `0x0238AADC-0x0238AAE4`, again repeating while
+     `(A0 & 0x80) != 0`.
+  4. At `0x0238AAF0`, callback reads a halfword from A2.
+  5. At `0x0238AAF4`, it stores the low byte through the destination pointer.
+  6. At `0x0238AAFC-0x0238AB00`, it increments the destination pointer.
+
+For the 16-byte request this means:
+  - 16 halfword zero writes to A2.
+  - 16 halfword reads from A2.
+  - 16 low-byte stores to the supplied destination, provided readiness succeeds
+    and all polls return.
+
+There are no literal bytes available statically for the received data. The
+binary obtains them from reads at A2. A poll that never clears has no visible
+timeout and can prevent normal completion; a readiness failure can instead
+skip all writes while leaving cleared status at zero. Therefore a status-zero
+completion does not prove that every staged byte was freshly written.
+
+5. AUXSPICNT control and transaction boundary
+---------------------------------------------
+
+Generic helper `0x0238AA48`:
+  - Loads `0xA040` and writes it as a halfword to A0 at `0x0238AA5C`.
+  - Decrements the shared count at `0x0238AA70-0x0238AA78`.
+  - When the count reaches zero, writes `0xA000` to A0 at `0x0238AA7C`
+    before invoking the callback for that final unit.
+  - Polls A0 bit `0x80` at `0x0238AA80-0x0238AA88`.
+  - When the shared count is zero after the loop, conditionally writes
+    halfword zero to A0 at `0x0238AAAC`.
+
+The shared counter is set to `m+1+N` at `0x0238AD20-0x0238AD28`. The setup
+helper consumes `m+1` units; the payload helper consumes N. Since the counter
+is shared, the last setup byte does not clear it when N is nonzero. The payload
+helper writes `0xA040` again but does not clear the selection between setup
+and payload. It writes `0xA000` before the final payload unit and zero after
+the helper finishes.
+
+Thus a 16-byte request is one operation-6 dispatch and, for the supported
+formatter modes, one held-select SPI sequence spanning setup and payload. The
+setup and payload are separate calls to the helper, but the code does not
+insert a deselect between them. The DS register documentation identifies
+AUXSPICNT bit 6 as chip-select hold and says to clear it before the last unit;
+that external fact supports the held-select interpretation.
+
+For N=16, expected transfer-unit counts if m is supported:
+  m=1: 2 setup + 16 payload = 18 A2 writes/reads
+  m=2: 3 setup + 16 payload = 19 A2 writes/reads
+  m=3: 4 setup + 16 payload = 20 A2 writes/reads
+
+For the separate N=1 operation-6 preflight, corresponding totals are 3, 4,
+or 5 units. Its setup prefix is identical because source and selector are
+still 0 and 3.
+
+6. All accesses to the requested registers
+------------------------------------------
+
+The addresses below are direct data references or computed from A2 minus 2.
+The inventory is exhaustive for the ARM7 disassembly used here.
+
+`0x040001A0` (halfword control/status):
+
+| Instruction | Direction/value | Test or effect |
+|---|---|---|
+| `0x0238AA5C` | write `0xA040` | Helper start |
+| `0x0238AA7C` | conditional write `0xA000` | Shared count decremented to zero |
+| `0x0238AA80` | read halfword | `TST #0x80` at `AA84`; `BNE AA88` while set |
+| `0x0238AAAC` | conditional write zero | Shared count is zero |
+| `0x0238AADC` | read halfword | `TST #0x80` at `AAE0`; `BNE AAE4` while set |
+| `0x0238AB34` | read halfword | `TST #0x80` at `AB38`; `BNE AB3C` while set |
+| `0x0238AB6C` | read halfword | `TST #0x80` at `AB70`; `BNE AB74` while set |
+
+`0x040001A2` (halfword data):
+
+| Instruction | Direction/value | Use |
+|---|---|---|
+| `0x0238AAD4` | write zero | Operation-6 response callback clocks one unit |
+| `0x0238AAF0` | read halfword | Low byte stored at `AAF4` |
+| `0x0238AB20` | write zero-extended source byte | Setup callback |
+| `0x0238AB44` | read halfword | Setup-phase value saved on stack, not payload |
+| `0x0238AB64` | write zero | Compare/verify callback used by other handlers |
+| `0x0238AB80` | read halfword | Low byte masked at `AB88`, compared at `AB8C` |
+
+`0x040001A4` (word, separate operation-3 path):
+
+| Instruction | Direction/value | Test or effect |
+|---|---|---|
+| `0x0238B188` | read word | Test bit 31 at `B18C`; loop at `B190` while set |
+| `0x0238B2A4` | write computed word | Operation-3 handler `0x0238B27C` |
+| `0x0238B2A8` | read word | Test bit 23 at `B2AC`; loop at `B2B0` while clear |
+
+Operation 6 has no A4 access in its traced call graph. A4 is used by a distinct
+operation-3 path.
+
+7. Other users and command interpretation
+-----------------------------------------
+
+The A2 accessors are shared:
+  - `0x0238AB0C` sends setup bytes and samples/discards each simultaneous
+    receive value.
+  - `0x0238AACC` clocks response bytes and stores low bytes.
+  - `0x0238AB5C` clocks a unit and compares the returned low byte with a
+    supplied expected byte; mismatch updates a status field. It is not the
+    operation-6 payload callback.
+
+Other dispatcher paths call the same A0/A2 helper family. Examples include
+operation 2 through `0x0238A9B8`, operations 7-9 through
+`0x0238AE10`, `0x0238AD58`, and `0x0238AEC8`, and operations 11-13 through
+`0x0238AF58`, `0x0238AFF4`, and `0x0238B090`. They have differing selectors,
+counts, or follow-up callbacks. Operation 3 uses A4 separately.
+
+For operation 6, only these bytes are proved:
+  - Setup input zero + selector 3 yields word `0x00000003` in formatter modes
+    1, 2, and 3.
+  - The selected low-order bytes are sent first.
+  - Each payload clock writes zero and samples the returned halfword's low
+    byte.
+
+The binary does not name `0x03` as a command, label subsequent zeros as an
+address, or call the response a status register, device ID, or chip
+identification sequence. No semantic phase split into "command", "address",
+and "response" is justified beyond the code's distinct setup and payload
+callbacks.
+
+8. Hardware documentation (separate evidence category)
+------------------------------------------------------
+
+GBATEK, "DS Cartridge I/O Ports":
+  https://problemkaputt.de/gbatek.htm
+
+It identifies A0 as AUXSPICNT, A2 as AUXSPIDATA, and A4 as ROMCTRL. It defines
+A0 bit 6 as SPI hold-chip-select, bit 7 as busy, bit 13 as slot serial/SPI
+mode, and bit 15 as slot enable. It states A2 writes start a transfer and
+receive simultaneously, and that zero is the dummy value used when reading.
+It describes A4 bit 23 as data-word ready/status and bit 31 as block
+start/status. These are hardware facts from the document, not labels inferred
+from game code.
+

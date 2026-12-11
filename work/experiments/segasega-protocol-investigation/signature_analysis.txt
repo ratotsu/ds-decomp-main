@@ -1,0 +1,113 @@
+Signature check analysis
+========================
+
+ARM9 function: func_020C46F0, Thumb, 0x020C46F0-0x020C4727
+Only direct caller found in the complete baseline:
+  func_020C4564, BL at 0x020C469C.
+
+Annotated instruction sequence
+-------------------------------
+
+0x020C46F0  push {r3,r4,r5,lr}
+0x020C46F2  mov r5,r0                    ; context
+0x020C46F4  ldr r0,[pc,...]              ; data_020F574C
+0x020C46F6  mov r2,#8                    ; compare length
+0x020C46F8  mov r4,r1                    ; response pointer
+0x020C46FA  blx func_02003F38            ; memcmp-like byte loop
+0x020C46FE  cmp r0,#0
+0x020C4700  beq 0x020C4706
+0x020C4702  mov r0,#1                    ; first-eight-byte mismatch
+0x020C4704  pop {r3,r4,r5,pc}
+0x020C4706  ldr r1,[r5,#4]              ; expected value = context+4
+0x020C4708  ldr r0,[r4,#8]              ; response word at +8
+0x020C470A  cmp r1,r0
+0x020C470C  beq 0x020C4712
+0x020C470E  mov r0,#2                    ; response word mismatch
+0x020C4710  pop {r3,r4,r5,pc}
+0x020C4712  mov r0,#0x32
+0x020C4714  lsl r0,#4                   ; argument 0x320
+0x020C4716  blx func_020C5E70
+0x020C471A  cmp r0,#0
+0x020C471C  beq 0x020C4722
+0x020C471E  mov r0,#1
+0x020C4720  pop {r3,r4,r5,pc}
+0x020C4722  mov r0,#0
+0x020C4724  pop {r3,r4,r5,pc}
+
+Literal and comparison helper
+-----------------------------
+
+0x020C4728 -> data_020F574C
+0x020F574C: 53 45 47 41 53 45 47 41
+
+func_02003F38 at 0x02003F38:
+  - compares the requested number of bytes;
+  - returns zero when equal;
+  - on first mismatch returns the nonzero byte difference.
+
+Therefore:
+  result[0..7] == 53 45 47 41 53 45 47 41 is the equality condition.
+  If equal, result[8..11] is loaded as one 32-bit word and compared with
+  context[+4].
+  result[12..15] do not participate in this function.
+
+Return table
+------------
+
+Return 1:
+  - signature bytes differ; OR
+  - signature and context word match but func_020C5E70(0x320) returns nonzero.
+
+Return 2:
+  - signature matches but response word at +8 differs from context+4.
+
+Return 0:
+  - signature matches;
+  - response word at +8 matches context+4;
+  - func_020C5E70(0x320) returns zero.
+
+Direct caller and caller-side handling
+--------------------------------------
+
+At func_020C4564:
+  0x020C4662-0x020C4674 requests 16 bytes into local sp+4.
+  0x020C4698 sets r0=context.
+  0x020C469A sets r1=sp+4.
+  0x020C469C calls func_020C46F0.
+  0x020C46A0/0x020C46A4 compare the return with 1 and 2.
+  Either return 1 or 2 branches to 0x020C46BC and skips
+  func_020C5BDC(0x320).
+  Return 0 calls func_020C5BDC(0x320), storing its boolean result at context+0x30.
+  All branches then call func_020C5CB8(0x320) and update context+0x45C.
+
+The function does not itself produce a hardware error code. A mismatched
+signature changes the caller's callback-processing branch but does not abort
+func_020C4564.
+
+Other literal searches
+----------------------
+
+The full ARM9 baseline disassembly contains one definition of the byte sequence
+at 0x020F574C and one direct BL caller of func_020C46F0 at 0x020C469C. A
+read-only scan of every extracted `.bin` under `work/jp-extract` found the
+8-byte sequence only in `work/jp-extract/arm9/arm9.bin` at file offset
+`0xF574C` (runtime `0x020F574C`). It also found the identical four-byte
+little-endian word at offsets `0xF574C` and `0xF5750`, as expected for the
+repeated half; no reversed-word, NUL-terminated, or UTF-16LE alternative was
+found. Textual matches elsewhere are earlier analysis reports, not additional
+binary or disassembly evidence.
+
+Confidence
+----------
+
+CONFIRMED:
+  - Function body, branch conditions, compare lengths, response offsets.
+  - Literal byte sequence and only direct caller.
+  - Result return values as described.
+
+STRONGLY SUPPORTED:
+  - The check is an initialization-time response gate; the immediate call
+    occurs in the initialization chain described in context_origin.txt.
+
+UNKNOWN:
+  - Semantic name or role of the signature, response word, and final four bytes.

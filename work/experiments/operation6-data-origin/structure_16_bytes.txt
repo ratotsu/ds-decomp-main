@@ -1,0 +1,115 @@
+16-byte layouts and helper routines
+====================================
+
+The ARM9 code contains a reusable 16-byte tagged representation. It is not the
+same proven data flow as the raw 16-byte result returned by operation 6.
+
+Tagged representation: field map
+--------------------------------
+
+Offset   Width       Directly observed use
+------   ----------  ------------------------------------------------------------
+0x00     1 byte      Tag. func_020C44BC checks whether it equals 1.
+0x01     1 byte      Cleared/reserved by constructors; converter does not use it
+                     as the tag.
+0x02-0x0D 12 bytes   Payload area. Tag 1 constructor writes bytes; tag 2
+                     constructor writes up to six halfwords in this region.
+0x0E-0x0F 2 bytes    Cleared by constructors; not written by the six-halfword
+                     tag-2 constructor.
+
+Constructors and operations
+---------------------------
+
+func_020C43F0 (Thumb), 0x020C43F0
+  - Calls func_02065564 with fill value zero for 2 bytes at object+0 and 14 bytes
+    at object+2.
+  - Direct evidence: 0x020C43F0-0x020C440A.
+  - CONFIRMED: clears exactly 16 bytes.
+
+func_020C442C (Thumb), 0x020C442C
+  - First clears the 16-byte object in the same 2+14 split.
+  - If the source pointer is nonzero, stores tag 1 at object+0.
+  - Copies up to 12 source bytes to object+2 onward; stops on the first zero byte.
+  - Byte 1 and the unused payload tail stay zero because of the initial clear.
+  - Direct evidence: 0x020C442C-0x020C4460.
+  - CONFIRMED as a byte-payload constructor. It has no direct BL caller in the
+    baseline disassembly; indirect call use is not excluded.
+
+func_020C4464 (Thumb), 0x020C4464
+  - Clears the object, then, if the input pointer is nonzero, stores tag 2 at +0.
+  - Copies at most six halfwords to offsets +2,+4,+6,+8,+0xA,+0xC; stops on a
+    zero halfword.
+  - Offsets +1 and +0xE..+0xF remain zero.
+  - Direct evidence: 0x020C4464-0x020C449A.
+  - CONFIRMED as a halfword-payload constructor.
+  - Its direct caller is func_020997EC, which constructs a stack value and copies
+    the 16 bytes into a 16-byte-stride array with func_020C44A0.
+
+func_020C440C and func_020C44A0 (Thumb)
+  - Copy 2 bytes from source to destination, then 14 bytes from source+2 to
+    destination+2, using func_02065620.
+  - Direct code at 0x020C440C-0x020C4428 and 0x020C44A0-0x020C44BA.
+  - These are full 16-byte copies; they do not inspect tag or payload.
+
+func_020C44BC (Thumb), 0x020C44BC
+  - Loads signed byte tag from object+0.
+  - If tag == 1: reads signed bytes from object+2, stores each as a halfword to
+    the output, and stops on zero or output capacity.
+  - Otherwise: reads halfwords from object+2, stores halfwords to the output,
+    and stops on zero or output capacity.
+  - Appends a zero halfword and returns output element count including that
+    terminator.
+  - Direct evidence: 0x020C44BC-0x020C4518.
+  - CONFIRMED: tag 1 selects byte-to-halfword conversion; every non-1 value
+    selects halfword conversion. The routine does not explicitly require tag 2.
+  - A direct caller in the baseline is func_02074160;
+    it receives a separate 16-byte object and converts it to halfwords.
+
+All-zero test at 0x020C4534
+--------------------------
+
+The listing gives a short entry at 0x020C4534 as func_020C4535_unk and a loop body
+at 0x020C4538 as func_020C4538. The entry bytes decode as Thumb `mov r2,#0`
+followed by a branch into the shared loop condition.
+
+The routine checks:
+  - signed bytes at offsets 0 and 1; and
+  - halfwords at offsets 2,4,6,8,10,12,14.
+
+It returns zero if any tested value is nonzero and returns one only when all 16
+bytes are zero. The test is called from func_020BDE3C while scanning 16-byte
+entries; the caller branches to further processing when the result is nonzero.
+This is consistent with an empty/zero sentinel check, but naming the semantic
+state "absent" is an inference.
+
+Relation to operation 6 result
+------------------------------
+
+The operation-6 result in func_020C4564 is written to a temporary stack area
+(sp+4), then passed to func_020C46F0. It is not passed to func_020C44BC, either
+constructor, the 16-byte copy helpers, or the all-zero test in this path.
+
+func_020C46F0 compares raw bytes 0..7 against "SEGASEGA", compares the word at
+offset 8 against caller context+4 if the first comparison matches, and does not
+read bytes 12..15. This is unlike the byte-0 tag dispatch in func_020C44BC.
+Therefore:
+  - same size: yes, both are 16 bytes;
+  - same proven format: no;
+  - semantic purpose of operation-6 bytes: unknown beyond the comparisons.
+
+Confidence summary
+------------------
+
+CONFIRMED:
+  - Constructor clear and tag/payload write behavior.
+  - Converter branch based on tag value 1 versus non-1.
+  - The all-zero test covers all 16 bytes.
+  - Operation-6 result consumer uses a different, raw comparison path.
+
+INFERRED:
+  - Tags 1 and 2 are type/discriminator values for byte and halfword forms.
+  - The all-zero test is being used as an empty/absent-record sentinel.
+
+UNKNOWN:
+  - Any higher-level semantic names for the tagged representation.
+  - The real-world meaning of the operation-6 data.

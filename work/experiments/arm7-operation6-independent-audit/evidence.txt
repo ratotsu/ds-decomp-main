@@ -1,0 +1,315 @@
+Instruction-level evidence
+==========================
+
+Source inputs:
+- ARM7: work/jp-extract/arm7/arm7.bin, base 0x02380000, arm7.yaml.
+- ARM9: existing baseline-001/disassembly/_dsd_gap@main_0.s; ARM main-module
+  instructions additionally spot-checked in work/jp-extract/arm9/arm9.bin.
+- All addresses below are source/runtime code addresses as explicitly identified.
+
+1. ARM7 state and callback-pointer provenance
+----------------------------------------------
+ARM7 startup:
+  0x0238003C: mov r0,#0x13
+  0x02380040: msr cpsr_c,r0
+  0x02380048: mov r0,#0x12
+  0x0238004C: msr cpsr_c,r0
+  0x02380060: mov r0,#0x1f
+  0x02380064: msr cpsr_fsxc,r0
+  0x023800D8: ldr r1,[pc,#0x30]
+  0x023800E0: bx r1
+  0x02380110: .word 0x037F8000
+
+The T bit is clear in the three CPSR values. The BX target is even.
+The ARM7 metadata entry is 0x02380000.
+
+Callback:
+  0x0238AD30: ldr r3,[pc,#0x1c]
+  0x0238AD54: .word 0x038028E4
+  0x0238AA94: bx r6
+
+Using runtime = source + 0x01477E18:
+  0x038028E4 - 0x01477E18 = 0x0238AACC.
+Bit 0 is clear, and target 0x0238AACC is word-aligned. The callback's own instructions
+are valid ARM instructions and its callers reach it from ARM-mode code.
+
+Worker/event pointers:
+  0x0238A8B4: .word 0x038032B8 -> 0x0238B4A0 (even)
+  0x0238A8BC: .word 0x038031D4 -> 0x0238B3BC (even)
+  0x0238A87C: registration call for event 11
+
+Classification: CONFIRMED ARM state for the operation-6 path; the unrelated callback
+loaded from object+0x44 at 0x0238B6BC remains UNKNOWN.
+
+Event registration and indirect dispatch:
+  0x0238A874: ldr r1,[pc,#0x40]             ; literal 0x038031D4
+  0x0238A878: mov r0,#0xb
+  0x0238A87C: bl 0x02386584
+  0x02386584: mov r4,r0                    ; event index
+  0x0238658C: mov r5,r1                    ; callback pointer
+  0x0238659C: str r5,[r1,r4,lsl #2]        ; store in event table
+  0x02386718: ldr r3,[r4,r0,lsl #2]        ; load selected callback
+  0x02386734: bx r3
+  0x0238B3C0: cmp r0,#0xb
+  0x0238B3C4: bne 0x0238B494
+  0x0238B3C8: cmp r2,#0
+  0x0238B3CC: beq 0x0238B494
+  0x0238B490: bl 0x02384554
+  0x0238B508: bl 0x02384478              ; worker-side wait path
+
+The registered event-11 pointer is loaded and invoked through the dispatcher. The
+callback updates shared event state and calls 0x02384554; the worker waits through
+0x02384478 before descriptor dispatch. Their synchronization relationship is
+STRONGLY SUPPORTED, but exact scheduler semantics are not proven by these callsites.
+
+2. The actual operation dispatcher
+----------------------------------
+Worker dispatch:
+  0x0238B520: ldr r0,[r4]
+  0x0238B528: str r1,[r0]                 ; clear descriptor status
+  0x0238B52C: ldr r3,[r4]                 ; descriptor
+  0x0238B530: ldr r2,[r4,#4]             ; operation number
+  0x0238B534: ldr r1,[r3,#0x58]           ; permission mask
+  0x0238B538: mov r0,#1
+  0x0238B53C: tst r1,r0,lsl r2            ; test 1 << operation
+  0x0238B540: moveq r0,#3
+  0x0238B544: streq r0,[r3]
+  0x0238B54C: cmp r2,#0xf
+  0x0238B550: addls pc,pc,r2,lsl #2
+  0x0238B570: b 0x0238B5BC                ; table entry: operation 6
+  0x0238B5BC: ldr r0,[r3,#0xc]
+  0x0238B5C0: ldr r1,[r3,#0x10]
+  0x0238B5C4: ldr r2,[r3,#0x14]
+  0x0238B5C8: bl 0x0238ACEC
+
+The operation-6 selection and three descriptor loads are direct control-flow evidence.
+CONFIRMED.
+
+Address 0x0238A914 is not this dispatcher:
+  0x0238AA18: bl 0x0238A914
+  0x0238A914: push {r4,r5,r6,r7,r8,lr}
+  0x0238A918: mov r5,r0
+  0x0238A91C: mov r4,r1
+  0x0238A920: adds r1,r5,r4
+  0x0238A968: bl 0x0238A9B8
+  0x0238A96C: tst r0,#1
+  0x0238A980: cmp r7,#0
+  0x0238A984: bgt 0x0238A950
+  0x0238A988: bl 0x0238A9B8
+
+The function consumes its two numeric inputs, calls a probe helper, and tests a result
+bit; it never loads a descriptor operation field or indexes an operation table.
+CONFIRMED correction.
+
+3. Readiness and setup
+----------------------
+Readiness:
+  0x0238AA0C: push {r3,lr}
+  0x0238AA10: mov r0,#0
+  0x0238AA14: mov r1,#0x32
+  0x0238AA18: bl 0x0238A914
+  0x0238AA20: ldr r1,[r0]                 ; through state/global pointer
+  0x0238AA24: ldr r0,[r1]
+  0x0238AA28: cmp r0,#4
+  0x0238AA2C: moveq r0,#6
+  0x0238AA30: streq r0,[r1]
+  0x0238AA34: moveq r0,#0
+  0x0238AA38: movne r0,#1
+  0x0238AD00: cmp r0,#0
+  0x0238AD04: beq 0x0238AD44
+
+A zero result skips operation setup and payload transfer. The values 4 and 6 are
+preserved as numeric states; semantic names are not proven. CONFIRMED.
+
+Setup routine:
+  0x0238ABF4: push {r3,lr}
+  0x0238AC00: ldr r2,[r2,#0x28]           ; mode
+  0x0238AC04: cmp r2,#1
+  0x0238AC0C: cmp r2,#2
+  0x0238AC14: cmp r2,#3
+  0x0238AC70: ldr r3,[pc,#0x18]
+  0x0238AC74: add r0,sp,#0                 ; constructed setup word
+  0x0238AC78: add r2,r2,#1
+  0x0238AC7C: mov r1,#0
+  0x0238AC80: bl 0x0238AA48
+  0x0238AC90: .word 0x03802924             ; -> 0x0238AB0C
+
+Operation 6 calls this routine at 0x0238AD2C before its payload transfer. The callback
+at 0x0238AB0C reads source bytes and writes halfwords to A2. CONFIRMED.
+
+4. Operation-6 handler and per-byte loop
+----------------------------------------
+Handler:
+  0x0238ACEC: push {r4,r5,r6,lr}
+  0x0238ACF0: mov r6,r0                    ; descriptor +0x0C
+  0x0238ACF4: mov r5,r1                    ; descriptor +0x10
+  0x0238ACF8: mov r4,r2                    ; descriptor +0x14
+  0x0238ACFC: bl 0x0238AA0C
+  0x0238AD04: beq 0x0238AD44               ; return without setup/data
+  0x0238AD2C: bl 0x0238ABF4               ; setup/control sequence
+  0x0238AD30: ldr r3,[pc,#0x1c]             ; callback pointer literal
+  0x0238AD34: mov r1,r5                    ; destination
+  0x0238AD38: mov r2,r4                    ; requested count
+  0x0238AD3C: mov r0,#0                     ; helper context word, not payload source
+  0x0238AD40: bl 0x0238AA48
+
+Transfer loop:
+  0x0238AA58: stmib r5,{r0,r1}              ; callback context fields
+  0x0238AA5C: strh r8,[r4]                 ; initial A0 write, value 0xA040
+  0x0238AA60: mov r7,r2                    ; count
+  0x0238AA64: mov r6,r3                    ; callback
+  0x0238AA6C: b 0x0238AA9C
+  0x0238AA80: ldrh r0,[r4]                 ; poll A0
+  0x0238AA84: tst r0,#0x80
+  0x0238AA88: bne 0x0238AA80
+  0x0238AA8C: mov r0,r5
+  0x0238AA94: bx r6                        ; callback
+  0x0238AA98: sub r7,r7,#1
+  0x0238AA9C: cmp r7,#0
+  0x0238AAA0: bne 0x0238AA70
+
+The initial branch tests count before entering the callback loop. Positive count N makes
+N callback invocations if the polls return; zero skips them. CONFIRMED.
+
+Payload callback:
+  0x0238AACC: ldr r1,[pc,#0x34]             ; 0x040001A2
+  0x0238AAD0: mov r2,#0
+  0x0238AAD4: strh r2,[r1]
+  0x0238AAD8: sub r2,r1,#2                 ; 0x040001A0
+  0x0238AADC: ldrh r1,[r2]
+  0x0238AAE0: tst r1,#0x80
+  0x0238AAE4: bne 0x0238AADC
+  0x0238AAEC: ldr r1,[r0,#8]               ; destination pointer
+  0x0238AAF0: ldrh r2,[r2]                 ; A2 halfword
+  0x0238AAF4: strb r2,[r1]                 ; one byte store
+  0x0238AAFC: add r1,r1,#1
+  0x0238AB00: str r1,[r0,#8]               ; advance pointer
+
+The callback's first argument is its context; the actual destination is context+8.
+The halfword read is truncated by STRB. CONFIRMED.
+
+5. ARM9 one-byte and 16-byte requests
+-------------------------------------
+Permission mask from raw ARM9 main image:
+  0x02055B24: function entry func_02055B24
+  0x02055B4C: str r0,[r4,#0x58]             ; initial mask 0x203F
+  0x02055B58: asr r0,r5,#8
+  0x02055B60: mov r3,#1
+  0x02055B64: lsl ip,r3,r0                  ; for input 0x1001, ip=0x10000
+  0x02055B68: and r2,r5,#0xff               ; low byte = 1
+  0x02055B98: cmp ip,#0x10000
+  0x02055B9C: beq 0x02055BE8
+  0x02055C14: orr r0,r0,#0x40
+  0x02055C18: orr r0,r0,#0x4300
+  0x02055C1C: str r0,[r4,#0x58]
+
+Thus mask = 0x203F | 0x40 | 0x4300 = 0x637F for mode 0x1001. Bit 0x40 is set.
+CONFIRMED.
+
+One-byte request:
+  0x020561DC: BL func_02055B24 with r0=mode
+  0x020561F4: mov r1,#2
+  0x020561FC: BL func_02056A34                ; operation 2 first
+  0x02056208: str r1,[descriptor,#0x0C]      ; r1=0
+  0x02056210: add r1,r4,#0x120
+  0x02056214: str r1,[descriptor,#0x10]
+  0x0205621C: mov r2,#1
+  0x02056224: str r2,[descriptor,#0x14]
+  0x02056228: mov r1,#6
+  0x0205622C: BL func_02056A34                ; operation 6, count 1
+
+With data_02116B80 = 0x02116B80, manager+0x120 is 0x02116CA0. CONFIRMED.
+
+Sixteen-byte request (Overlay 16 baseline):
+  func_02086EC0 -> func_020C47C0 -> func_020C4564
+  C86EC0 calls C47C0 at 0x02086EFA and passes 0x1001 through r2.
+  C47C0 calls C4564 at 0x020C47F4.
+  C4564 calls func_0205616C at 0x020C4638 with r0=0x1001.
+  After success, C4564 prepares r1=0, r2=sp+4, r3=0x10 and calls C4BD0 at
+  0x020C4674.
+  C4BD0's operation-6 paths call func_0205605C at 0x020C4C18 or 0x020C4C56.
+  Those paths pass operation 6 and a zero transfer-type stack field to 5605C.
+
+Baseline instruction evidence for the Overlay 16 call:
+  C4564 0x020C466E: mov r1,#0
+        0x020C4670: add r2,sp,#4
+        0x020C4672: mov r3,#0x10
+        0x020C4674: bl func_020C4BD0
+  C4BD0 mode-2 request setup: 0x020C4C02-0x020C4C16 writes outgoing stack
+        fields 0, 0, operation 6, argument 1, type 0; BLX 5605C at 0x020C4C18.
+  C4BD0 mode-1 request setup: 0x020C4C3C-0x020C4C54 writes the same fields;
+        BLX 5605C at 0x020C4C56.
+  C4BD0 retains its incoming r1/r2/r3 as r4/r6/r7; these become the 5605C
+        register arguments (source, final destination, count).
+  5605C 0x020560D4: str sb,[r4,#0x1c]       ; source
+       0x020560D8: str r8,[r4,#0x20]        ; final destination
+       0x020560DC: str r7,[r4,#0x24]        ; remaining count
+       0x020560E0: str r3,[r4,#0x2c]        ; operation
+       0x020560E4: str r2,[r4,#0x30]        ; request argument
+       0x020560E8: str r1,[r4,#0x34]        ; transfer type
+
+In func_02055E6C:
+  0x02055E84: mov r5,#0x100                 ; descriptor cap
+  0x02055EB0: add r6,sb,#0x120              ; staging address
+  0x02055F10: type-0 branch
+  0x02055F10: mov r0,r6
+  0x02055F14: mov r1,r8                    ; chunk size = min(remaining,0x100)
+  0x02055F18: bl func_02067280
+  0x02055F24: str r1,[descriptor,#0x0C]     ; source = request source, here zero
+  0x02055F2C: str r6,[descriptor,#0x10]     ; staging destination
+  0x02055F90: bl func_02056A34              ; submits dynamic operation in r7
+  0x02055FC8: bl func_02065620              ; type-0 staging -> final destination
+
+For the 16-byte case, min(16,0x100)=16. ARM7 receives count 16 and, on the normal
+path, invokes the payload callback 16 times. This proves transfer structure, not the
+meaning of the sampled bytes. CONFIRMED.
+
+6. FIFO request and completion
+------------------------------
+ARM9 request:
+  0x02056ACC: str operation,[manager,#4]
+  0x02056ADC-0x02056AE4: r0=11, r1=operation, r2=1
+  0x02056AE8: bl 0x0206879C
+  0x02056AF0: blt 0x02056ADC                 ; retry negative result
+
+FIFO helper:
+  0x020687A4: ldr r3,[pc,#0x74]             ; literal 0x04000184
+  0x020687B4: ldrh r0,[r3]                  ; status/control
+  0x020687D0: tst r0,#0x4000
+  0x020687E4: strh r1,[r3]                  ; busy handling
+  0x020687F8: tst r1,#2
+  0x02068810: str r1,[r2,#4]                ; 0x04000188 command write
+
+This code proves the ARM9 helper's register accesses and conditional command write.
+It does not prove hardware semantics or the complete event service implementation.
+
+ARM7 completion:
+  0x0238B660: mov r6,#0xb
+  0x0238B668: mov r0,r6
+  0x0238B66C: mov r1,#1
+  0x0238B670: mov r2,#1
+  0x0238B674: bl 0x023865F8
+  0x0238B67C: blt 0x0238B668
+
+The worker has a common event-11 notification/retry block after dispatch. The exact
+scheduler/event semantics remain INFERRED from the paired ARM9 wait and ARM7 notify flow.
+
+7. Other Overlay 16 operation-6 paths
+-------------------------------------
+Fixed 8-byte path:
+  func_020C486C -> func_020C4D24 -> func_020C4BD0 -> func_0205605C
+  C486C calls C4D24 at 0x020C48A0 (Thumb baseline); C4D24 sets r3=8 at
+  0x020C4D4C and calls C4BD0 at 0x020C4D4E with destination object+0x3C.
+  The source argument is an output from func_020C4E60 and is runtime-derived.
+  Type-0 generic handling copies staged bytes from 0x02116CA0 to object+0x3C.
+  No semantic meaning is inferred.
+
+Dynamic-size path:
+  func_020C49E0 first calls C486C (the fixed 8-byte subrequest), then calls C4BD0 with
+  count computed by LSR at 0x020C4A10 using the object+0x45C shift value; the C4BD0
+  call is at 0x020C4A1A. Source is a runtime value returned through C486C; destination
+  is the original second argument. The exact size and contents are UNKNOWN without
+  runtime values.
+
+The direct-reference scan also finds C48BC and C4A80 calling C486C. Their subsequent
+operations are distinct; their C486C edge reaches the same conditional 8-byte path.

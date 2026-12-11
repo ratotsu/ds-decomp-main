@@ -1,0 +1,130 @@
+Operation-6 caller comparison
+==============================
+
+ARM7 invariant shared by the callers
+------------------------------------
+
+Worker 0x0238B4A0 dispatches operation 6 through 0x0238B570 to handler
+0x0238ACEC. The handler passes descriptor+0x10 as destination and descriptor+0x14
+as count to 0x0238AA48, using callback pointer 0x038028E4 -> 0x0238AACC.
+That callback reads halfwords from 0x040001A2 and stores their low bytes.
+Descriptor+0x0C is a setup input; it is not the callback's payload source.
+
+The ARM9 type-0 transfer path stages data at manager+0x120 = 0x02116CA0. A
+successful descriptor is copied from that stage to the caller's final destination.
+
+Caller table
+------------
+
+Path / caller:
+  func_0205616C, called from func_020C4564 at 0x020C4638
+
+Requested size:
+  1 byte for its operation-6 descriptor.
+
+Descriptor:
+  source/setup input +0x0C = 0
+  destination +0x10 = 0x02116CA0
+  count +0x14 = 1
+  operation = 6; func_0205616C submits operation 2 first at 0x020561D4,
+  then operation 6 at 0x0205622C.
+
+Result handling / purpose:
+  func_0205616C checks request status and returns a Boolean. It does not read
+  the sampled byte. In func_020C4564 this is a prerequisite to the separate
+  16-byte request.
+
+Confidence:
+  CONFIRMED request fields and sequencing. The logical purpose of this byte is
+  UNKNOWN.
+
+Path / caller:
+  func_020C4564 -> func_020C4BD0
+
+Requested size:
+  0x10 bytes.
+
+Descriptor:
+  source/setup input +0x0C = 0
+  final destination passed to C4BD0 = local stack sp+4
+  transfer type = 0, operation = 6, request argument = 1
+  stage destination = 0x02116CA0, descriptor count = 0x10
+
+Result handling / purpose:
+  The local 16-byte result is passed to func_020C46F0. Bytes 0..7 are compared
+  with data_020F574C ("SEGASEGA"); if equal, bytes 8..11 are compared as a word
+  with the caller context's +4 word. Bytes 12..15 are not read by this consumer.
+  The raw local block is not persisted; the comparison result affects branch and
+  context state.
+
+Confidence:
+  CONFIRMED call arguments and direct consumer. Semantic meaning of the compared
+  fields is UNKNOWN.
+
+Path / caller:
+  func_020C486C -> func_020C4D24 -> func_020C4BD0
+
+Requested size:
+  8 bytes.
+
+Descriptor:
+  func_020C4E60 returns the selected table-entry pointer and associated count.
+  func_020C4D24 passes that pointer as source/setup input, object+0x3C as final
+  destination, and 8 as size.
+  func_020C4BD0 selects operation 6, request argument 1, transfer type 0.
+  Stage destination = 0x02116CA0.
+
+Result handling / purpose:
+  The eight bytes are copied into object+0x3C. On success, func_020C486C advances
+  the input cursor by 8 and subtracts 8 from remaining length. Subsequent caller
+  code can process that data, but its hardware-level meaning is not established.
+
+Confidence:
+  CONFIRMED size, destination, and cursor/remaining updates. Semantic purpose
+  UNKNOWN.
+
+Path / caller:
+  func_020C49E0 (after its func_020C486C subrequest)
+
+Requested size:
+  Runtime count computed as the value returned through the subrequest output,
+  shifted right by the value at context+0x45C.
+
+Descriptor:
+  source/setup input = pointer returned by func_020C4E60 through the
+  func_020C486C/func_020C4D24 output.
+  final destination = func_020C49E0's incoming r2.
+  operation = 6, request argument = 1, transfer type = 0.
+  Stage destination = 0x02116CA0; func_02055E6C caps individual descriptors at
+  0x100 bytes and repeats for larger remaining counts.
+
+Result handling / purpose:
+  On success, func_020C4F44 transforms the output destination in place using
+  XOR with a rolling byte derived from context+0x28. func_020C4EE4 then calls
+  func_0205FCC4 using the transformed buffer and the dynamic count. The higher
+  semantic meaning remains unknown.
+
+Confidence:
+  CONFIRMED dynamic count derivation, operation-6 call, destination, and
+  subsequent transformation/parser call. Exact runtime count and data meaning
+  UNKNOWN.
+
+Conclusions
+-----------
+
+1. All listed operation-6 requests use the same ARM7 handler and callback, so
+   they sample from the same register address 0x040001A2 at the code level.
+2. Their descriptor+0x0C values can differ, but that value affects setup state;
+   it is not dereferenced as the payload source by callback 0x0238AACC.
+3. Their ARM9 result handling differs: the 1-byte request is only a prerequisite;
+   the 16-byte result is compared on the stack; the 8-byte result is placed at
+   object+0x3C; the dynamic result is transformed and parsed.
+4. Same low-level endpoint does not prove that requests retrieve the same logical
+   item or return identical data. Runtime values and hardware protocol are not
+   available from static analysis.
+
+Freshness caveat for every caller:
+  If readiness returns zero, ARM7 skips callback writes while descriptor status
+  remains zero after worker initialization. ARM9 may report success and consume
+  unchanged/stale staging contents. If a hardware poll stalls after some writes,
+  partial bytes may be present but the operation does not reach common completion.

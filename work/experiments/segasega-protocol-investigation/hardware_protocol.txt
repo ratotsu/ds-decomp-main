@@ -1,0 +1,147 @@
+ARM7 operation-6 hardware path
+===============================
+
+Address mapping and evidence source
+-----------------------------------
+
+ROM-derived facts below come from ARM7 ARM-state disassembly at load base
+0x02380000. The callback pointer 0x038028E4 maps to source/runtime code
+0x0238AACC. The exact instruction access inventory is also in
+work/experiments/arm7-operation6-independent-audit/register_accesses.txt.
+
+External documentation is separated below:
+
+GBATEK, “DS Cartridge I/O Ports”
+(https://problemkaputt.de/gbatek.htm) lists:
+  0x040001A0 AUXSPICNT — Gamecard ROM and SPI Control
+  0x040001A2 AUXSPIDATA — Gamecard SPI Bus Data/Strobe
+  0x040001A4 ROMCTRL — Gamecard bus control
+
+GBATEK describes AUXSPICNT bit 7 as busy, bit 6 as hold chip select, bit 13 as
+serial/SPI mode, and bit 15 as slot enable. It describes AUXSPIDATA writes as
+starting a transfer while receiving data simultaneously; the meaningful data
+field is bits 0–7. These labels and semantics are external documentation, not
+symbol names or conclusions derived from the ROM.
+
+Operation-6 setup and data phases
+---------------------------------
+
+Descriptor and setup:
+  0x0238B5BC-0x0238B5C8 loads descriptor +0x0C, +0x10, +0x14 and calls
+  handler 0x0238ACEC.
+  Handler arguments are setup input r0, destination r1, count r2.
+  It calls readiness helper 0x0238AA0C; if the result is zero, branch
+  0x0238AD04 returns without setup or payload.
+  On readiness success, 0x0238AD1C sets r1=3.
+  0x0238AD20-0x0238AD28 calculates:
+       transaction_total = global_state[+0x28] + 1 + requested_count
+    and stores that total at 0x03809504.
+  0x0238AD2C calls setup formatter 0x0238ABF4 with r0=descriptor+0x0C and
+  r1=3.
+
+Setup formatter 0x0238ABF4:
+  Reads global_state[+0x28] at 0x0238ABF8-0x0238AC00.
+  For global values 1, 2, or 3, formats the source input and selector 3 into
+  a 32-bit word at 0x0238AC20-0x0238AC6C.
+  Adds one to that global value and invokes transfer helper 0x0238AA48 at
+  0x0238AC80 with callback 0x0238AB0C.
+  For this request, setup input is zero. In the 1/2/3 formatter cases the
+  constructed word is 0x00000003, so the bytes sent, low byte first, are:
+       mode 1: 03 00          (2 bytes)
+       mode 2: 03 00 00       (3 bytes)
+       mode 3: 03 00 00 00    (4 bytes)
+  The global value was not traced to its runtime initialization, so the
+  actual length/value sequence for a particular execution is unresolved.
+
+Setup callback 0x0238AB0C:
+  0x0238AB14 loads a source pointer from context+4.
+  0x0238AB1C loads one byte.
+  0x0238AB20 writes it as a halfword to 0x040001A2.
+  0x0238AB30-0x0238AB3C polls halfword 0x040001A0 bit 0x80 until clear.
+  0x0238AB44 reads a halfword from 0x040001A2; it is saved temporarily and
+  not used as the operation-6 output.
+  0x0238AB24-0x0238AB2C increments the source pointer.
+
+Payload helper 0x0238AA48:
+  0x0238AA5C writes halfword 0xA040 to 0x040001A0.
+  0x0238AA4C loads the helper context base 0x03809504 from the literal at
+  0x0238AAC0. At 0x0238AA58 it stores callback arguments at context+4 and
+  context+8 (addresses 0x03809508 and 0x0380950C); the transaction counter is
+  context[0] at 0x03809504.
+  0x0238AA70-0x0238AA78 decrements the shared transaction counter.
+  If that counter reaches zero, 0x0238AA7C writes 0xA000 to 0x040001A0
+  before the callback performs the last byte transfer.
+  0x0238AA80-0x0238AA88 polls halfword A0 while bit 0x80 is nonzero.
+  0x0238AA94 invokes the callback; 0x0238AA98-0x0238AAA0 decrements the
+  requested loop count and repeats.
+  Operation 6 initializes the counter at 0x03809504 to
+  global_state[+0x28]+1+payload_count, so setup and payload share the
+  control/selection interval.
+
+Payload callback 0x0238AACC:
+  0x0238AAD4 writes halfword zero to 0x040001A2.
+  0x0238AADC-0x0238AAE4 polls 0x040001A0 bit 0x80 until clear.
+  0x0238AAF0 reads a halfword from 0x040001A2.
+  0x0238AAF4 stores one byte through destination pointer context+8.
+  0x0238AAFC-0x0238AB00 advances that pointer by one.
+  Thus each payload iteration writes a zero dummy value to clock the interface,
+  samples the returned halfword, and stores its low byte.
+
+The code has no visible timeout in these polling loops. A request count N
+causes N callback invocations only when readiness succeeds and every poll
+returns. Operation 6's early readiness-failure path may complete without
+writing the output buffer; see failure_paths.txt and the prior operation6
+data-origin report.
+
+Likely command interpretation (inference only)
+----------------------------------------------
+
+The operation-6 caller uses source/setup value zero and formatter selector 3.
+If the global formatter mode is 3, the exact setup bytes are
+`03 00 00 00`. This resembles an SPI read opcode followed by a 24-bit zero
+address. The binary does not name opcode 03, the address width, or a memory
+device. Without the runtime global mode and hardware protocol documentation
+specific to the installed cartridge, “read data at address zero” remains an
+inference.
+
+Other ARM7 users of the register path
+-------------------------------------
+
+Operation 6 is not the only ARM7 path using this interface:
+
+| Dispatcher operation | Source code evidence | Shared register path |
+|---:|---|---|
+| 2 | Dispatcher entry at `0x0238B560` calls `0x0238AC94`; that handler calls `0x0238A9B8` at `0x0238ACBC` | `0x0238A9B8` calls `0x0238AA48` twice, using setup and response callbacks whose literals map to `0x0238AB0C` and `0x0238AACC`; these access A0/A2 |
+| 6 | Dispatcher entry `0x0238B570` calls `0x0238ACEC` | `0x0238ABF4`, `0x0238AA48`, `0x0238AB0C`, and `0x0238AACC` |
+| 7 | Dispatcher entry `0x0238B574` calls `0x0238AE10` | Calls `0x0238ABF4` and `0x0238AA48` |
+| 8 | Dispatcher entry `0x0238B578` calls `0x0238AD58` | Calls `0x0238ABF4` and `0x0238AA48` |
+| 9 | Dispatcher entry `0x0238B57C` calls `0x0238AEC8` | Calls `0x0238ABF4` and `0x0238AA48` |
+| 11 | Dispatcher entry `0x0238B584` calls `0x0238AF58` | Calls `0x0238ABF4` and shared transfer helpers |
+| 12 | Dispatcher entry `0x0238B588` calls `0x0238AFF4` | Calls `0x0238ABF4` and shared transfer helpers |
+| 13 | Dispatcher entry `0x0238B58C` calls `0x0238B090` | Calls `0x0238ABC0` and `0x0238AA48`; its callback/transfer accesses the A2 interface |
+
+Operation 3 follows a distinct path using 0x040001A4:
+  helper 0x0238B184 reads a word at 0x0238B188 and tests bit 31;
+  handler 0x0238B27C writes a word at 0x0238B2A4 and polls bit 23 at
+  0x0238B2A8-0x0238B2B0.
+GBATEK identifies A4 as ROMCTRL, separate from AUXSPICNT/AUXSPIDATA. This
+operation-3 path is not called by operation 6.
+
+Hardware versus binary conclusions
+----------------------------------
+
+ROM-confirmed:
+  - Halfword reads/writes at A0/A2, the exact values, masks, loops, callbacks,
+    and destination stores listed above.
+  - Operation 6 shares the transfer path with multiple other dispatcher
+    operations.
+  - A4 accesses occur in a separate operation-3 path.
+
+External-documentation-supported:
+  - A0/A2 are AUXSPICNT/AUXSPIDATA gamecard serial/SPI registers; A4 is ROMCTRL.
+  - A0 bit 7 is the busy bit, and the A2 write/read pattern is a serial
+    full-duplex transfer.
+
+Still unknown:
+  - Actual runtime values, peripheral identity, returned contents, and intended
+    semantic meaning of the `SEGASEGA` response.

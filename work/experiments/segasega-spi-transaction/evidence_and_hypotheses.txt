@@ -1,0 +1,139 @@
+Evidence classification and limitations
+========================================
+
+Confirmed facts
+---------------
+
+1. Signature location and type
+   JP raw:
+     work/jp-extract/arm9/arm9.bin, file offset 0xF574C
+   JP runtime:
+     0x020F574C (ARM9 base 0x02000000 from arm9.yaml)
+   Bytes:
+     53 45 47 41 53 45 47 41
+   JP disassembly:
+     work/experiments/baseline-001/disassembly/_dsd_gap@main_0.s,
+     label data_020F574C emitted as .byte.
+   The data address and file offset are 4-byte aligned. The exact sequence is
+   data, not executable instruction bytes and not the literal pool itself.
+
+2. Reference and consumers
+   - At 0x020C46F4, `func_020C46F0` performs a PC-relative literal load from
+     0x020C4728; that pool word points to 0x020F574C.
+   - It compares eight bytes at 0x020C46FA.
+   - At 0x020C4706-0x020C470A, it compares response word +8 with context +4.
+   - At 0x020C4B28, `func_020C4B0C` loads the same pointer from the second
+     literal pool at 0x020C4B48.
+   - `func_020C4B0C` copies eight signature bytes into a zeroed 16-byte
+     template and stores context +4 at template +8 before calling
+     `func_020C4C78`.
+
+3. USA comparison and value
+   USA raw:
+     work/usa-extract/arm9/arm9.bin
+   - Signature: file offset 0xF5C44, runtime 0x020F5C44.
+   - Comparison routine begins at 0x020C472C; LDR at 0x020C4730 resolves
+     through pool word 0x020C4754 to 0x020F5C44; compare length 8 at
+     0x020C4732.
+   - Caller sets r0 to 0x1E at 0x02086DEC and branches to 0x020C47EC at
+     0x02086DEE. That function passes the value in r1 to initializer
+     0x020C45BC at 0x020C4820. Instruction 0x020C45C8 stores r1 at
+     context +4. The comparison call is at 0x020C46EE.
+   This is independent raw-image confirmation; no USA disassembly file was
+   found in the workspace.
+
+4. Extracted binary search
+   Exact eight-byte sequence found once in each region:
+     JP:  work/jp-extract/arm9/arm9.bin, 0xF574C
+     USA: work/usa-extract/arm9/arm9.bin, 0xF5C44
+   Scan scope: all 106 extracted `.bin` files in each region, including
+   extracted overlay binaries. No other exact occurrence, NUL-terminated
+   ASCII, UTF-16LE, or reversed-byte occurrence was found.
+
+5. ARM7 data acquisition
+   Source:
+     work/experiments/arm7-mode0-investigation/disassembly/arm7_full_arm_mode.txt
+   - Operation 6 is dispatched from worker 0x0238B4A0 through
+     0x0238B570/0x0238B5C8 to handler 0x0238ACEC.
+   - Handler calls readiness helper 0x0238AA0C, formatter 0x0238ABF4, and
+     transfer helper 0x0238AA48.
+   - Setup callback 0x0238AB0C writes source bytes to A2 at 0x0238AB20.
+   - Payload callback 0x0238AACC writes zero to A2 at 0x0238AAD4, polls A0,
+     reads A2 at 0x0238AAF0, and stores the low byte at 0x0238AAF4.
+   - Helper writes A0 values 0xA040 at 0x0238AA5C, 0xA000 at 0x0238AA7C
+     on the final count unit, and zero at 0x0238AAAC on completion.
+   - Busy loops test A0 bit 0x80 at 0x0238AA84, 0x0238AAE0, and
+     0x0238AB38, and loop while that bit is set.
+   - No visible timeout is present in those polling loops.
+
+6. Separate A4 path
+   - A4 read at 0x0238B188, bit-31 loop at 0x0238B18C-0x0238B190.
+   - A4 write at 0x0238B2A4, read at 0x0238B2A8, bit-23 poll at
+     0x0238B2AC-0x0238B2B0.
+   - This is the operation-3 path, not operation 6.
+
+Hardware-documentation facts (not game-code evidence)
+----------------------------------------------------
+
+GBATEK, "DS Cartridge I/O Ports" (`https://problemkaputt.de/gbatek.htm`):
+  - 0x040001A0 is AUXSPICNT.
+  - 0x040001A2 is AUXSPIDATA.
+  - 0x040001A4 is ROMCTRL.
+  - AUXSPICNT bit 6 is hold chip select; bit 7 is busy; bit 13 is serial/SPI
+    slot mode; bit 15 is slot enable.
+  - AUXSPIDATA writes begin a transfer; data is sent and received
+    simultaneously, with low 8 bits used.
+  - ROMCTRL bit 23 is data-word ready/status and bit 31 is start/busy status.
+
+These hardware meanings corroborate the observed code. They do not prove that
+the first outgoing byte is a particular opcode or that any received value is
+a chip identifier.
+
+Strong inferences
+-----------------
+
+1. The operation-6 source is the gamecard SPI input path, not bytes computed
+   by ARM7 software. The direct code reads A2 after writing a dummy value, and
+   hardware documentation maps A2 to AUXSPIDATA.
+2. For mode 1, 2, or 3, setup source 0 plus selector 3 sends low-order bytes
+   of word 3, followed by N zero dummy writes. The shared counter and hold
+   control support one selected transaction spanning setup and payload.
+3. Reuse of the signature in a 16-byte template with the same `+8` word
+   layout strongly suggests a record/format marker, not necessarily a device
+   name.
+
+Possible hypotheses only
+------------------------
+
+- A setup prefix `03 00 00 00` in mode 3 resembles a command and address
+  convention used by some serial memories. The binary does not call it a
+  read opcode or establish its address width.
+- The record could be used for external storage identification, a format
+  compatibility probe, authentication, or some unrelated interface check.
+  None of these meanings is selected by direct binary evidence.
+- The later operation-7/8 template may be a write or initialization record.
+  The ARM9 submits the template through those operations; their semantic
+  labels and durable effect are not established here.
+
+Unknowns / limitations
+----------------------
+
+- Runtime value of the ARM7 state field at `+0x28`; this controls setup byte
+  count and formatter branch.
+- Actual response bytes and whether the physical peripheral responds on a
+  particular run.
+- What the device or cartridge returns in bytes 0..15.
+- Meaning of `SEGASEGA` and numeric word `0x1E`.
+- Whether callback outcomes later enable save access, modify gameplay, or
+  configure another subsystem.
+- Whether a readiness-failure path actually occurs. Static code allows it to
+  return without writing the output while status remains zero; previous
+  operation6 data-flow analysis documents the stale-staging caveat.
+
+There is no contradiction between the earlier report's single direct caller
+of `func_020C46F0` and this report's second signature reference. There remains
+one direct comparison call; the second reference is a template-copy path.
+
+No runtime tests, ROM edits, extracted-file edits, configuration changes,
+baseline edits, or prior-experiment edits were made.
+

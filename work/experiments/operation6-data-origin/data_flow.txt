@@ -1,0 +1,139 @@
+Operation 6 data flow
+=====================
+
+BACKWARD: 16-byte ARM9 buffer -> ARM7 source
+--------------------------------------------
+
+ARM9 request and staging
+------------------------
+
+func_020C4564 (Thumb), 0x020C4564:
+  - Calls func_0205616C with mode 0x1001 at 0x020C4638.
+  - After that succeeds, prepares:
+      source = 0
+      final destination = sp+4
+      requested size = 0x10
+    and calls func_020C4BD0 at 0x020C4674.
+
+func_020C4BD0 (Thumb), 0x020C4BD0:
+  - If func_02056144 returns 1 or 2, invokes func_0205605C.
+  - Both branches pass operation=6, request argument=1, transfer type=0.
+  - The register arguments preserve the request source, destination, and size.
+
+func_0205605C (ARM), 0x0205605C:
+  - Stores the request source, final destination, size, operation, request argument,
+    and transfer type in the transfer manager.
+  - Calls func_02055E6C.
+
+func_02055E6C (ARM), 0x02055E6C:
+  - Type 0 uses manager+0x120 as staging destination:
+      manager = 0x02116B80
+      stage = 0x02116CA0
+  - For this request, chunk size is min(0x10,0x100) = 0x10.
+  - Descriptor fields:
+      +0x0C = source argument = 0
+      +0x10 = 0x02116CA0
+      +0x14 = 0x10
+  - Calls func_02056A34. On success, type 0 copies 16 bytes from staging to
+    the final destination (sp+4) through func_02065620 in the block
+    0x02055FC0-0x02055FD8.
+  - func_02067280 at 0x02055F18 is a cache-line invalidate loop, not a memset.
+
+ARM9 event/completion
+---------------------
+
+func_02056A34 (ARM), 0x02056A34:
+  - Submits event 11 with operation 6 via func_0206879C at 0x02056AE8.
+  - Waits for the worker completion/status.
+  - The status at descriptor+0 is compared at 0x02056B58 onward:
+      status == 4: retry while its counter permits
+      status == 0: return success (r0=1)
+      other status: return failure (r0=0)
+
+ARM7 worker and dispatch
+------------------------
+
+worker 0x0238B4A0 (ARM):
+  0x0238B520-0x0238B528: load descriptor and clear descriptor status to zero.
+  0x0238B534-0x0238B53C: test permission bit 1 << operation.
+  0x0238B570: operation-6 table branch.
+  0x0238B5BC-0x0238B5C4:
+      descriptor+0x0C -> r0
+      descriptor+0x10 -> r1
+      descriptor+0x14 -> r2
+  0x0238B5C8: BL 0x0238ACEC.
+
+operation-6 handler 0x0238ACEC (ARM):
+  - Saves r0/r1/r2 as setup input/destination/count.
+  - Calls readiness helper 0x0238AA0C.
+  - If readiness returns zero, BEQ at 0x0238AD04 returns at 0x0238AD44
+    without invoking setup or the payload transfer helper.
+  - Otherwise calls setup 0x0238ABF4 at 0x0238AD2C.
+  - Loads callback pointer 0x038028E4, maps to 0x0238AACC, and calls
+    transfer helper 0x0238AA48 at 0x0238AD40 with destination and count.
+
+Transfer helper 0x0238AA48 (ARM):
+  - Initializes callback context; destination pointer is at context+8.
+  - Writes halfword 0xA040 to 0x040001A0 at 0x0238AA5C.
+  - For count N, polls 0x040001A0 bit 0x80 at 0x0238AA80-0x0238AA88,
+    invokes callback at 0x0238AA94, decrements at 0x0238AA98, and loops.
+  - No timeout is visible.
+
+Payload callback 0x0238AACC (ARM):
+  0x0238AAD4: STRH 0,[0x040001A2]
+  0x0238AADC-0x0238AAE4: LDRH from 0x040001A0; repeat while bit 0x80 is set
+  0x0238AAF0: LDRH from 0x040001A2
+  0x0238AAF4: STRB low byte to *destination
+  0x0238AAFC-0x0238AB00: destination = destination+1; save it in context+8
+
+Thus, on a readiness-success path where every poll exits, count 0x10 gives 16
+callback invocations and 16 byte stores. The data source is the low byte of the
+halfword sampled at 0x040001A2; descriptor+0x0C is not dereferenced as payload.
+The exact peripheral semantics are unknown.
+
+Completion and freshness caveat
+-------------------------------
+
+The worker's completion block is 0x0238B660-0x0238B67C and notifies event 11.
+Because status was cleared before dispatch, the readiness-zero branch leaves
+status zero and still reaches common completion. ARM9 can then treat it as success
+and copy staging bytes even though this request's payload callback was skipped.
+The cache invalidate at 0x02055F18 does not initialize staging memory. Therefore
+the 16-byte destination can receive stale stage contents on that branch.
+
+If a later per-byte status poll never clears, prior stores can remain in staging,
+but the worker is blocked before common completion and ARM9 will not reach its
+normal copy path. Partial writes are possible at ARM7; a full successful return
+does not prove full freshness unless the readiness branch was taken and the polls
+completed. These conclusions follow from control flow; runtime occurrence is
+unknown.
+
+FORWARD: ARM9 local buffer -> consumer
+--------------------------------------
+
+func_020C4564:
+  0x020C4662-0x020C4674: requests 16 bytes to local sp+4 through func_020C4BD0.
+  Call sequence beginning at 0x020C4694: passes sp+4 to func_020C46F0.
+
+func_020C46F0 (Thumb), 0x020C46F0:
+  - Passes the first 8 bytes to func_02003F38 with constant data_020F574C.
+  - data_020F574C at 0x020F574C is:
+      53 45 47 41 53 45 47 41  ("SEGASEGA")
+  - If those bytes differ, returns 1.
+  - If equal, compares the word at result+8 against func_020C4564 context+4.
+      mismatch -> return 2
+  - If equal, calls func_020C5E70(0x320), returning 1 or 0.
+  - It does not read result bytes 12-15.
+
+func_020C4564 consumes the return code (1/2 take one branch, other values take a
+different check/update path), calls func_020C5CB8(0x320), and updates its context.
+The local raw bytes are not copied onward in this function; the comparison result,
+not the 16-byte block, affects subsequent state.
+
+STRUCTURE COMPARISON
+--------------------
+
+The separate helpers func_020C43F0, func_020C442C, func_020C4464, func_020C44BC,
+func_020C440C, func_020C44A0, and the all-zero test at 0x020C4534/0x020C4538
+operate on a tag/payload layout. The operation-6 stack buffer is not passed to
+these helpers in the traced caller path. See structure_16_bytes.txt.

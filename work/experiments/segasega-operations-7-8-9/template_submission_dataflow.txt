@@ -1,0 +1,142 @@
+# SEGASEGA template submission data flow
+
+## ARM9 construction
+
+The reachable template builder is `func_020C4B0C`, address `0x020C4B0C`.
+Instruction evidence is at:
+
+- `0x020C4B10–0x020C4B18`: call `func_020C4B4C`; return if zero.
+- `0x020C4B1E–0x020C4B24`: zero 16 bytes in local stack storage.
+- `0x020C4B28–0x020C4B2E`: load `data_020F574C` and copy eight bytes.
+- `0x020C4B32–0x020C4B36`: copy context `+4` to local `+8`.
+- `0x020C4B38–0x020C4B3E`: call `func_020C4C78`.
+
+Literal `0x020C4B48` is `data_020F574C`. The JP runtime object address is
+`0x020F574C`, file offset `0xF574C`.
+
+Final local layout:
+
+```text
++00..+07: 53 45 47 41 53 45 47 41
++08..+0B: word at context +4
++0C..+0F: zero
+```
+
+The startup context stores `0x1E` at context `+4`, so the startup-template
+word is normally `0x0000001E`. The builder itself is not hard-coded to that
+word: it loads the context field.
+
+## Reachability gate
+
+`func_020C50AC` is reachable through `data_021020ac` callback table state.
+It reads context `+0x24`:
+
+- `0`: call `func_020C481C`, then `func_020C4844`;
+  success sets `+0x24=1`;
+  failure sets `+0x24=2` only if `+0x30 != 0`.
+- `1`: if `+0x2C == 0x6B`, stop; otherwise set `+0x24=2`;
+- `2`: return immediately.
+
+When state is 1 and `+0x34 != 0` and `+0x2C == 0`, control reaches
+`0x020C5120`, which calls `func_020C4AF4`.
+
+`0x020C4AF4` checks global `data_021222B8`; if nonzero it calls
+`0x020C4B0C`, otherwise returns zero. Thus a startup-related template
+submission requires the global context pointer to exist and the context
+state fields to match.
+
+## Context object and manager fields
+
+`func_020C4C78` receives r0=context, r1=source, r2=local template pointer,
+r3=size.
+
+It:
+
+1. Clears context `+0x24`.
+2. Reads `[context+0x10]`, masking to low 16 bits.
+3. Calls `func_02055AEC`.
+4. Calls `func_02056144`, which reads `data_02116B80 + 4`.
+5. Calls `func_0205605C` only for value 1 or 2.
+
+For the local template, r1 is context `+4` source, r2 is local stack pointer,
+r3=16. The manager must accept operation 7 or 8. The request argument is
+`0xA`, transfer type is `2`, and descriptor +0xC/+0x10/+0x14 are constructed
+from the wrapper's r6/r4/r7 register values.
+
+## Which operation is selected
+
+The exact branch in `func_020C4C78` is:
+
+```text
+func_02056144
+cmp low_byte(result), 2
+if 2: operation 7
+else:
+  func_02056144
+  cmp low_byte(result), 1
+  if 1: operation 8
+```
+
+`func_02056144` loads `data_02116B80 + 4`. This confirms selection uses
+`0x02116B84`, also known by the manager literal as `data_02116B80`.
+
+The startup-related template path does not prove the runtime value of
+`0x02116B84`. It can therefore select operation 7, operation 8, or neither,
+depending on this field. The static path does not determine it from
+`0x1E`, `SEGASEGA`, or the 16-byte response.
+
+## ARM9 callers of `func_020C4C78`
+
+Direct/reachable callers confirmed by baseline relocation and disassembly:
+
+- `func_020C4B0C`: 16-byte signature template.
+- `func_020C4A80`: 8-byte or dynamically transformed result path.
+- `func_020C4D58`: 8-byte block.
+- `func_020C4F8C`: 16-byte zero block.
+- `func_020C4FD4`: 8-byte zero block.
+- `func_020C4D24` / `func_020C486C` paths call operation-6 or operation-7/8
+  helper functions depending on context.
+
+Use of `func_020C4C78` is not restricted to the signature template.
+
+## Copy or staging behavior
+
+For transfer type `2`, `func_020C4C78` builds descriptor fields and calls
+`func_0205605C`; it does not call `func_02055E6C` through a copy-back branch
+as operation-6 transfer type 0 does.
+
+The ARM9 wrapper:
+
+- stores no result bytes from the template operation;
+- clears context `+0x24`;
+- reports the descriptor result in the local return value;
+- on failure stores `func_02055A64` in context `+0x24`;
+- releases the manager lock with `func_02055AFC`.
+
+No ARM9 instruction reads a new staging result or copies a response from
+`0x02116CA0` after this operation. A subsequent caller may use callbacks or
+state fields, but no direct data consumer of operation-7/8 bytes is visible
+in `func_020C4C78`.
+
+## Consumers and unknowns
+
+Operation 7/8 handlers may compare or receive AUXSPI bytes through callbacks,
+but the operation-specific callback DTCM mappings are not resolved in the
+available ARM7 disassembly. The ARM9 wrapper does not expose received payload
+bytes.
+
+What is known:
+
+- The template exists only on the ARM9 stack until submission.
+- The ARM7 descriptor receives the source pointer and size.
+- Completion is signaled through the generic manager/status path.
+- No direct save/factory/serialization consumer is proven.
+
+What is unknown:
+
+- whether operation 7 or 8 stores received bytes;
+- whether callbacks compare bytes;
+- whether a callback modifies persistent state;
+- whether manager field `+0x24` or callback state survives as semantic data;
+- actual runtime selection of operation 7 versus 8.
+

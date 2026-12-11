@@ -1,0 +1,7 @@
+func_ov001_02123a00 kind:function(thumb,size=0x94) addr:0x02123a00
+func_ov001_02123a94 kind:function(thumb,size=0x4c) addr:0x02123a94
+func_ov001_02123ae0 kind:function(thumb,size=0x2) addr:0x02123ae0
+data_ov001_02123ae4 kind:data(any) addr:0x02123ae4
+data_ov001_02123b20 kind:data(any) addr:0x02123b20
+data_ov001_02123b24 kind:data(any) addr:0x02123b24
+data_ov001_02123b60 kind:bss addr:0x02123b60

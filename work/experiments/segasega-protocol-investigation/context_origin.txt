@@ -1,0 +1,81 @@
+Context object and comparison value provenance
+==============================================
+
+Data-flow result
+----------------
+
+The value compared with the response word at response+8 is exactly 0x1E.
+It comes from an immediate argument in func_02086EC0, passes through
+func_020C47C0, and is stored at context+4 by func_020C4564.
+It is not loaded from the operation-6 response or hardware.
+
+Call chain
+----------
+
+1. func_0200C95C, Thumb, initialization sequence:
+   calls func_02086EC0. This call occurs among other subsystem setup calls.
+
+2. func_02086EC0, Thumb, 0x02086EC0:
+   - Sets data_020FFE84 to -1 at 0x02086EC0-0x02086EC8.
+   - If data_0211FA10 is null, requests 0x1938 bytes from func_020BA71C,
+     calls func_020874B4 on success, and stores the resulting pointer at
+     data_0211FA10 (0x02086EC8-0x02086EE4).
+   - Prepares a call to func_020C47C0:
+       r0 = 0x1E                         at 0x02086EF8
+       r1 = 0x1001                        literal at 0x02086F18
+       r2 = data_020F3FE4                 literal at 0x02086F1C
+       r3 = [data_020F3FE0] = 0x0A        data at 0x020F3FE0
+       stack arguments = 0x10000 and func_02087710
+     BL func_020C47C0 is at 0x02086EFA.
+     The relevant literal pool is 0x02086F04-0x02086F1C.
+
+3. func_020C47C0, Thumb, 0x020C47C0:
+   - Returns early if data_021222B8 is nonzero.
+   - Forms allocation size 0x46 << 4 = 0x460 at 0x020C47D8-0x020C47DC.
+   - Calls func_020BA71C at 0x020C47DC.
+   - If allocation succeeds, passes the returned object in r0, original r0
+     (0x1E) in r1, original r1 (0x1001) in r2, and original r2
+     (data_020F3FE4) in r3 to func_020C4564 at 0x020C47F4.
+   - Passes the remaining caller arguments in stack slots.
+   This is the only direct baseline caller of func_020C4564.
+
+4. func_020C4564, Thumb, 0x020C4564:
+   - At 0x020C4568, retains the allocated context in r5.
+   - At 0x020C4570, stores r1 to [context+4]. Since caller r1=0x1E,
+     context+4 becomes 0x0000001E.
+   - At 0x020C469C, calls func_020C46F0 with r0=context and r1=sp+4.
+
+Context initialization observed in func_020C4564
+-------------------------------------------------
+
+| Offset | Value/source | Evidence |
+|---|---|---|
+| `+0x00` | `data_0210209C` pointer | literal load/store at function entry |
+| `+0x04` | `0x1E` | caller r0 constant -> func_020C47C0 r5 -> r1 at call -> store at `0x020C4570` |
+| `+0x08`, `+0x0C` | zero | stores at `0x020C4574` and `0x020C4576` |
+| `+0x10` | `-3` | `sub r0,r1,#3`; store at `0x020C457A` |
+| `+0x14` | `0x1001` | func_02086EC0 r1 -> func_020C47C0 r6 -> r2 -> store at `0x020C457C` |
+| `+0x18` | zero | store at `0x020C4580` |
+| `+0x1C` | `func_02087710` | seventh argument from func_02086EC0 stack -> `0x020C4582` |
+| `+0x20` | `-1` | `sub r0,r1,#1`; store at `0x020C4586` |
+| `+0x24` | zero | store at `0x020C458A` |
+| `+0x28` | byte value `5` | `strb` at `0x020C4590` |
+| `+0x2C`, `+0x30`, `+0x38`, `+0x3C`, `+0x40`, `+0x44` | zero | initialization stores in `0x020C4592-0x020C45A0` |
+| `+0x34` | result of `func_020BA744` | initialized to zero with the other context fields, then replaced by the returned table pointer within `func_020C4564`; allocation uses caller-provided count |
+| `+0x48` | `0x10000` | stack argument from func_02086EC0, stored at `0x020C45A2` |
+
+`func_020C4564` also initializes five words starting at object offset `0x44C`
+to zero, stores the context pointer in `data_021222B8`, and creates/updates
+associated table state. The object allocation size is `0x460`.
+
+Interpretation boundary
+-----------------------
+
+CONFIRMED: the compared expected word is the constant `0x1E`, and the object is
+initialized during the `func_0200C95C -> func_02086EC0` initialization path.
+
+UNKNOWN: why `0x1E` is the expected response word, what `data_020F3FE4`
+represents, and whether the object corresponds to a device, format, save
+backend, or broader subsystem. The callback at `func_02087710` updates a global
+status and may call `func_0200D144`/`func_0200D37C`, but its presence does not
+give the signature a hardware-semantic name.

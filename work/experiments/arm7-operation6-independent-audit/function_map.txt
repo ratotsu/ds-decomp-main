@@ -1,0 +1,88 @@
+Independent ARM7 operation-6 function map
+==========================================
+
+Instruction-set evidence:
+- ARM7 base/entry from work/jp-extract/arm7/arm7.yaml: 0x02380000.
+- ARM7 instructions below are ARM state: aligned ARM instructions, direct ARM BL/B edges,
+  and relevant BX pointers with bit 0 clear.
+- Pointer mapping used: source = runtime - 0x01477E18.
+- ARM9 main functions marked ARM and Overlay 16 functions marked Thumb in the existing
+  baseline disassembly.
+
+ARM7
+----
+0x02380000  ARM  Startup. CPSR values at 0x0238003C, 0x02380048, 0x02380060 have T=0;
+                 BX at 0x023800E0 targets even literal 0x037F8000 at 0x02380110.
+
+0x0238A8C8  ARM  Registration/setup caller. At 0x0238A874-0x0238A87C registers event 11
+                 callback pointer 0x038031D4 -> source 0x0238B3BC. Worker pointer
+                 0x038032B8 -> source 0x0238B4A0 is loaded for worker setup.
+0x02386584  ARM  Registration helper; stores event callback in event-indexed table at
+                 0x0238659C.
+0x02386718  ARM  Event dispatcher loads selected handler; BX r3 at 0x02386734.
+0x0238B3BC  ARM  Event-11 callback, registered from 0x0238A87C and invoked through
+                 dispatcher. Checks event 11 and r2!=0; updates state and calls
+                 0x02384554 at 0x0238B490.
+0x0238B4A0  ARM  Worker and actual operation dispatcher.
+                 Reads operation at descriptor+4, permission at descriptor+0x58;
+                 operation 6 table entry at 0x0238B570 branches to 0x0238B5BC.
+0x0238B5BC  ARM  Operation-6 argument loads: descriptor+0x0C -> r0,
+                 +0x10 -> r1, +0x14 -> r2; BL 0x0238ACEC at 0x0238B5C8.
+0x0238ACEC  ARM  Operation-6 handler.
+                 Readiness 0x0238AA0C; setup 0x0238ABF4; payload helper 0x0238AA48.
+0x0238AA0C  ARM  Readiness/state test; calls 0x0238A914 with (0,0x32).
+0x0238A914  ARM  Bounded outer state/probe helper; NOT the operation dispatcher.
+                 Calls 0x0238A9B8 and helper 0x02384650.
+0x0238A9B8  ARM  One-unit control/probe sequence; calls 0x0238AA48 twice.
+                 First callback pointer 0x03802924 -> 0x0238AB0C;
+                 second callback pointer 0x038028E4 -> 0x0238AACC.
+0x0238ABF4  ARM  Setup-word builder; calls 0x0238AA48 with callback
+                 0x03802924 -> 0x0238AB0C.
+0x0238AA48  ARM  Generic register transfer loop; count in r2, callback in r3,
+                 callback invoked by BX r6 at 0x0238AA94.
+0x0238AACC  ARM  Operation-6 payload callback; pointer 0x038028E4, bit 0 clear.
+                 Reads halfword at 0x040001A2; STRB to context destination; increments it.
+0x0238AB0C  ARM  Setup/write callback; reads source byte, STRH to 0x040001A2.
+0x0238AB5C  ARM  Related compare callback; reads/writes 0x040001A2.
+0x0238B184  ARM  Separate 0x040001A4 polling helper.
+0x0238B27C  ARM  Separate operation-3 path using 0x040001A4.
+0x0238B660  ARM  Common worker completion; calls 0x023865F8 with (11,1,1),
+                 retries on negative result.
+0x02384478  ARM  Wait-side helper called by worker at 0x0238B508. Paired with event
+                 callback's 0x02384554 call; wake/wait semantics are inferred.
+
+ARM9 main module (existing baseline plus raw-image spot check)
+-------------------------------------------------------------
+0x02055B24  ARM  Request/descriptor initialization. Input 0x1001 sets permission
+                 mask 0x637F, including descriptor+0x58 bit 0x40.
+0x02055E6C  ARM  Generic transfer loop. Type 0 uses staging destination manager+0x120,
+                 per-descriptor count min(remaining,0x100), then copies to final pointer.
+                 Calls 0x02056A34 at 0x02055F90.
+0x0205605C  ARM  Generic transfer request setup; stores request fields and calls 55E6C
+                 at 0x02056118.
+0x0205616C  ARM  Direct one-byte initialization request. Calls 55B24 at 0x020561DC;
+                 submits operation 2 at 0x020561FC and operation 6 at 0x0205622C.
+0x02056A34  ARM  Event-11 request and completion wait; calls 0x0206879C at 0x02056AE8.
+0x0206879C  ARM  FIFO command helper; reads control at 0x04000184 and conditionally writes
+                 encoded command to 0x04000188.
+
+Overlay 16 (Thumb, per existing baseline)
+-----------------------------------------
+0x02086EC0  Thumb  Calls 0x020C47C0 at 0x02086EFA, passing mode 0x1001.
+0x020C47C0  Thumb  Calls 0x020C4564 at 0x020C47F4 when its setup/allocation gates pass.
+0x020C4564  Thumb  Calls 0x0205616C at 0x020C4638; on success calls 0x020C4BD0 at
+                   0x020C4674 with source 0, final local destination sp+4, count 0x10.
+0x020C4BD0  Thumb  On mode 1 or 2, constructs operation 6 / transfer type 0 and calls
+                   0x0205605C at 0x020C4C18 or 0x020C4C56.
+0x020C486C  Thumb  On its gates, calls 0x020C4D24 at 0x020C48A0.
+0x020C4D24  Thumb  If func_020C4E60 succeeds, calls 0x020C4BD0 with count 8 and
+                   destination object+0x3C.
+0x020C49E0  Thumb  Performs the preceding C486C request, then a second C4BD0 request
+                   with a runtime-derived count and caller-supplied final destination.
+0x020C48BC  Thumb  Calls C486C on its success path.
+0x020C4A80  Thumb  Calls C486C on its success path.
+
+Direct-reference limitation:
+----------------------------
+The baseline scan found direct ARM9 callers through 55E6C and 5616C, plus the listed
+5605C callsites. This does not prove absence of runtime-computed indirect calls.

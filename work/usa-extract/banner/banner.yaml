@@ -1,0 +1,23 @@
+version: Original
+title:
+  japanese: |-
+    PHANTASY STAR 0
+    SEGA
+  english: |-
+    PHANTASY STAR 0
+    SEGA
+  french: |-
+    PHANTASY STAR 0
+    SEGA
+  german: |-
+    PHANTASY STAR 0
+    SEGA
+  italian: |-
+    PHANTASY STAR 0
+    SEGA
+  spanish: |-
+    PHANTASY STAR 0
+    SEGA
+images:
+  bitmap_path: bitmap.png
+  palette_path: palette.png

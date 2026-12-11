@@ -1,0 +1,86 @@
+# JP / USA and ARM7 comparison
+
+## ARM7 binary identity
+
+JP:
+
+- `work/jp-extract/arm7/arm7.bin`
+- size 159528 bytes
+- SHA-256 `7079F4F319E402982280740B6A3005827B066F9DE6D289D4380C4A343607FAED`
+
+USA:
+
+- `work/usa-extract/arm7/arm7.bin`
+- size 159528 bytes
+- SHA-256 `7079F4F319E402982280740B6A3005827B066F9DE6D289D4380C4A343607FAED`
+
+Confidence: CONFIRMED, byte-identical. JP and USA ARM7 runtime addresses and
+all instructions verified in this report therefore share `0x02380000` plus
+the same offsets.
+
+## JP ARM9
+
+The JP signature object is at file offset `0xF574C`, runtime
+`0x020F574C`. The template builder is `0x020C4B0C`.
+
+JP constants and addresses:
+
+- context word source: `context+4`;
+- startup caller loads `0x1E`;
+- selection helper: `func_02056144` at `0x02056144`;
+- selection state: `data_02116B80 + 4`;
+- operation 7 wrapper branch: `0x020C4C9C`;
+- operation 8 wrapper branch: `0x020C4CD4`;
+
+The JP ARM9 baseline disassembly is available and was used directly.
+
+## USA ARM9
+
+The USA signature object is at file offset `0xF5C44`, runtime
+`0x020F5C44`. Raw Thumb code confirms a pointer to it in the
+template/comparison region.
+
+USA startup value:
+
+- `0x02086DEC`: load `0x1E`;
+- `0x02086DEE`: branch/call into `0x020C47EC`;
+- context store to `+4` at raw address `0x020C45C8`;
+- comparison call at `0x020C46EE`.
+
+The USA baseline disassembly was not present. Template and wrapper
+instructions were therefore cross-checked only through raw binary offsets
+where a complete JP/USA instruction sequence could be reconstructed.
+
+Expected pointer relationship:
+
+- USA template literal pool is at `0x020C4B74`;
+- its value is `0x020F5C44`;
+- JP equivalent literal pool is `0x020C4B48`;
+- its value is `0x020F574C`.
+
+The exact USA operation-7/8 wrapper branch addresses could not be
+independently established from the available USA disassembly. The task
+does not justify transferring JP `func_020C4C78` addresses to USA without
+raw verification.
+
+## Meaningful differences
+
+CONFIRMED:
+
+- ARM7 code is byte-identical.
+- JP and USA ARM9 signatures have identical eight-byte value.
+- JP and USA startup context both contain `0x1E` in the verified raw paths.
+- Signature runtime addresses differ only by the USA file offset
+  (`0x020F5C44`) and JP offset (`0x020F574C`).
+
+UNKNOWN / NOT VERIFIED:
+
+- USA exact wrapper addresses.
+- USA exact operation-7/8 call sites.
+- whether USA state `data_02116B80 + 4` has the same initialized value.
+- any USA-only changes in operation 7/8 descriptor values.
+
+No static instruction in the USA ARM9 raw data was found that changes the
+signature bytes or startup `0x1E` constant. The same ARM7 handlers do not
+introduce a USA-specific SPI protocol.
+

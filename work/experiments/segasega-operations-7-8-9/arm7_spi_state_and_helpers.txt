@@ -1,0 +1,161 @@
+# ARM7 SPI state and helper family
+
+## Shared SPI helper
+
+All three operations use `0x0238AA48`.
+
+Helper inputs:
+
+- r0 source or state pointer
+- r1 source/destination argument
+- r2 unit count
+- r3 callback pointer/trampoline
+
+Helper behavior:
+
+1. Share r0/r1 into two 32-bit state locations.
+2. Write `0xA040` to A0 (`0x040001A0`).
+3. Poll A0 bit 0x80.
+4. Invoke callback r6 through `bx r6`.
+5. Decrement shared unit counter.
+6. Write `0xA000` instead of `0xA040` when the shared counter becomes zero.
+7. Clear A0 if shared count becomes zero.
+
+Confirmed instructions:
+
+- A0 write `0xA040`: `0x0238AA5C`.
+- counter decrement: `0x0238AA70–0x0238AA78`.
+- final `0xA000`: `0x0238AA7C`.
+- busy loop: `0x0238AA80–0x0238AA88`.
+- callback: `0x0238AA8C–0x0238AA98`.
+- A0 clear: `0x0238AAA4–0x0238AAB4`.
+
+The helper does not itself decide callback semantics. Callback behavior comes
+from r6.
+
+## Callback literals
+
+| Use | Literal-load instruction | Raw pool value | Pool address |
+|---|---|---|---|
+| Operation 7 payload | `0x0238AE74` | `0x03800F80` | `0x0238AEBC` |
+| Operation 8 payload | `0x0238ADBC` | `0x03802924` | `0x0238AE0C` |
+| Operation 9 payload | `0x0238AF14` | `0x03802974` | `0x0238AF54` |
+| Setup formatter callback | `0x0238AC70` | `0x03800F80` | `0x0238AC8C` |
+
+The setup formatter's pool value is also the state-pointer literal found by
+the formatter at `0x0238ABF8`/`0x0238AC8C`. This proves only the shared
+pointer address; it does not prove that the pool value equals the callback
+function address. Each DTCM/indirect mapping needs resolution beyond the
+main ARM7 `.bin`.
+
+Earlier direct callback identities are:
+
+- `0x0238AB0C`: setup byte callback.
+- `0x0238AACC`: receive one low-byte callback.
+- `0x0238AB5C`: send dummy and compare receive callback.
+
+These are direct code functions, but operations 7/8/9 use indirect callback
+literals rather than direct BLs. Without resolving the DTCM trampoline
+targets, exact callback use is UNKNOWN.
+
+## Setup formatter
+
+`0x0238ABF4` loads state pointer chain and reads `state+28`. Its selector
+cases are:
+
+- mode 1: low-order setup fields.
+- mode 2: low-order setup fields.
+- mode 3: low-order setup fields.
+- other mode: no visible setup word construction.
+
+The formatter always calls `0x0238AA48` with r1=0 and callback setup
+trampoline. Operation 7 passes selector `0xA`, operation 8 selector `2`,
+operation 9 selector `3`, and operation 6 selector `3`.
+
+Selector is therefore not a single universal operation number. It is a
+word-format parameter interpreted by `0x0238ABF4`.
+
+## State +0x28
+
+The setup formatter loads the state from an indirect global/pointer chain:
+
+- `0x0238ABF8`: load pointer literal.
+- `0x0238ABFC`: dereference it.
+- `0x0238AC00`: read `[state+0x28]`.
+
+All operation handlers also read state +28:
+
+- Operation 6: `0x0238AD18`.
+- Operation 7: `0x0238AE58`.
+- Operation 8: `0x0238ADA0`.
+- Operation 9: `0x0238AEF8`.
+
+The state pointer chain is initialized in the ARM7 startup/control code.
+Confirmed write examples:
+
+- `0x02384134` writes r5 into `[literal+0x28]`.
+- `0x02384198` writes r1 into `[r0+0x28]`.
+- `0x023827D0` writes a halfword at `[r4+0x28]`.
+- `0x0238BF4C` writes 20 (`0x14`) to `[r0+0x28]`.
+- `0x0238CD08` writes 1 to `[r0+0x28]`.
+- `0x0238CD2C` writes 4 to `[r0+0x28]`.
+- `0x0238CD68` writes 3 to `[r1+0x28]`.
+- `0x0238CDA4` writes 2 to `[r1+0x28]`.
+
+These instructions prove that +28 is mutable and can receive several values.
+The ARM7 binary alone does not prove that every write targets the exact
+same state object read by `0x0238ABF4`; their literal and register provenance
+must be resolved before claiming all writes are one global field.
+Accordingly, runtime mode is UNKNOWN.
+
+The startup sequence cannot derive a mode 1/2/3 value statically:
+
+- ARM9 operation 2, preflight operation 6, and 16-byte operation 6 do not
+  set ARM7 `state+28`.
+- No direct state write in the startup ARM9 call chain is visible.
+- ARM7 startup code itself does contain writes, but static evidence does not
+  prove which value is final when operations 7/8/9 execute.
+
+## Comparison of operations 6, 7, 8 and 9
+
+| Property | Op 6 | Op 7 | Op 8 | Op 9 |
+|---|---|---|---|---|
+| Setup source | r0=source/setup value | offset argument | offset argument | offset argument |
+| Selector | 3 | 0xA | 2 | 3 |
+| Chunk loop | no | yes | yes | no |
+| Chunk size | none | state +24 | state +24 | count direct |
+| Payload | reads low byte to destination | callback literal | callback literal | callback literal |
+| Held chip select | generic helper mechanism | generic helper mechanism | generic helper mechanism | generic helper mechanism |
+| Status set | descriptor cleared, handler status may remain | state checked | state checked | state flags updated |
+
+Operation 6 explicitly has direct receive callback `0x0238AACC` in its
+compiled indirect pointer chain. Operations 7 and 8 also use the generic
+helper, but their different callback literals and selectors do not prove
+identical send/receive semantics.
+
+Operation 9 writes state +0x10 and state [0], and may return success based
+on a separate state field. It is a comparison case, but not one proven to use
+`0x0238AB5C`.
+
+## Register access
+
+Binary:
+
+- A0 write/read/poll:
+  `0x0238AA5C`, `0x0238AA7C`, `0x0238AA80`,
+  `0x0238AAAC`, `0x0238AAE0`, `0x0238AB34`.
+- A2 write/read:
+  `0x0238AB20`, `0x0238AB44`,
+  `0x0238AAD4`, `0x0238AAF0`,
+  `0x0238AB64`, `0x0238AB80`.
+- A4 is not used by these three handlers.
+
+Hardware documentation:
+
+- A0/A2 are AUXSPICNT/AUXSPIDATA.
+- A0 bit 0x80 is busy; bit 6 hold chip select.
+- A2 writes start full-duplex SPI and low byte is data.
+
+The external documentation is separate evidence. The ROM proves the register
+accesses and polling, not the identity of the connected peripheral.
+

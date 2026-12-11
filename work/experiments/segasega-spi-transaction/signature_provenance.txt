@@ -1,0 +1,135 @@
+SEGASEGA signature provenance
+==============================
+
+1. JP ARM9 raw object
+---------------------
+
+Source:
+  work/jp-extract/arm9/arm9.bin
+  work/jp-extract/arm9/arm9.yaml
+
+The YAML base address is `0x02000000`. The exact bytes
+
+  53 45 47 41 53 45 47 41
+
+occur at file offset `0xF574C`, so the runtime address is:
+
+  0x02000000 + 0x000F574C = 0x020F574C
+
+The offset and runtime address are both divisible by four. Raw bytes around
+the object:
+
+  file 0xF5744: 00 00 00 00 00 00 00 00
+  file 0xF574C: 53 45 47 41 53 45 47 41
+  file 0xF5754: FF F6 40 FF FF CE 00 00
+
+The bytes immediately after the eight-byte object are not a NUL terminator.
+The JP baseline disassembly labels `data_020F574C` and emits the sequence as
+`.byte` at that address, surrounded by other `.byte` data (`data_020F572C`
+and `data_020F5754`). It is therefore a data object in the ARM9 image, not
+executable instructions and not itself the literal pool.
+
+2. JP ARM9 references
+---------------------
+
+Disassembly:
+  work/experiments/baseline-001/disassembly/_dsd_gap@main_0.s
+
+Reference 1, startup comparison:
+  `func_020C46F0` at `0x020C46F4` executes `ldr r0, .L_020C4728`.
+  This is Thumb LDR-literal (`0x480C`): aligned PC base
+  `0x020C46F8` + `0x30` = literal-pool word at `0x020C4728`.
+  That word contains the pointer `0x020F574C`.
+  The function passes that pointer to `func_02003F38` with length 8 at
+  `0x020C46F6-0x020C46FA`.
+
+Reference 2, record-template construction:
+  `func_020C4B0C` executes `ldr r0, .L_020C4B48` at `0x020C4B28`.
+  The PC-relative literal resolves to word `0x020C4B48`, which also contains
+  pointer `0x020F574C`.
+  The function clears a 16-byte local buffer, copies eight bytes from the
+  signature into offsets `0..7`, writes context `+4` at local offset `+8`,
+  leaves offsets `+12..+15` zero, and submits the 16-byte buffer through
+  `func_020C4C78`.
+
+The raw JP binary has the signature pointer words at file offsets
+`0xC4728` and `0xC4B48`; both resolve to the one signature object at `0xF574C`.
+The disassembly has one definition of the byte object and these two literal
+pool references. The only direct call to the comparison function is from
+`func_020C4564` at `0x020C469C`; the second reference is not another
+comparison.
+
+3. USA ARM9 comparison
+---------------------
+
+Source:
+  work/usa-extract/arm9/arm9.bin
+  work/usa-extract/arm9/arm9.yaml
+
+The USA YAML also gives base `0x02000000`. The exact byte sequence occurs at
+file offset `0xF5C44`, runtime address `0x020F5C44`. The offset is four-byte
+aligned. The exact sequence is not NUL-terminated. It is the only exact
+occurrence in the USA extracted binaries.
+
+No separate USA disassembly file was present in the workspace, so the
+following is decoded from raw Thumb bytes and checked against the JP
+disassembly:
+
+  `0x020C472C`: `38 B5` (`push {r3,r4,r5,lr}`)
+  `0x020C4730`: `08 48` (LDR literal to `0x020C4754`)
+  `0x020C4732`: `08 22` (`mov r2,#8`)
+  `0x020C4734`: `0C 1C` (retain response pointer in r4)
+  `0x020C4736`: BLX to byte-comparison helper
+  `0x020C4754`: word `0x020F5C44`
+
+The PC-relative calculation is aligned PC `0x020C4734` + `0x20` =
+`0x020C4754`. Thus the raw USA code has the corresponding eight-byte
+comparison. A second pointer word at file offset `0xC4B74` contains
+`0x020F5C44`; it lies in the counterpart template-builder sequence beginning
+at `0x020C4B38`. The raw bytes at `0x020C4B54` resolve to that pool word.
+
+The direct BL call to the USA comparison routine at `0x020C472C` is at
+`0x020C46EE`. In that caller, the response pointer is `sp+4`, matching the
+JP flow.
+
+4. Full extracted-binary occurrence scan
+----------------------------------------
+
+A read-only byte scan covered every extracted `.bin` in each region:
+
+| Region | `.bin` files scanned | Exact 8-byte occurrence(s) |
+|---|---:|---|
+| JP | 106 | `arm9\arm9.bin`, offset `0xF574C` |
+| USA | 106 | `arm9\arm9.bin`, offset `0xF5C44` |
+
+No exact match occurred in any other ARM9 or overlay `.bin`. The scan also
+found no NUL-terminated ASCII version, UTF-16LE version, or reversed-byte
+sequence. This result is about extracted binaries, not a claim that arbitrary
+compressed/non-binary resources contain no related text.
+
+5. What the second reference establishes
+----------------------------------------
+
+In JP `func_020C4B0C`:
+  - Calls `func_02065564` to zero a local 16-byte area.
+  - Loads `data_020F574C` through the literal at `0x020C4B48`.
+  - Calls `func_02065620` to copy 8 bytes to local offset 0.
+  - Loads context `[r4+4]` and stores it at `[sp+8]`.
+  - Passes the local pointer and size `0x10` to `func_020C4C78`.
+
+The observed template is consequently:
+  bytes 0..7  = `SEGASEGA`
+  bytes 8..11 = context word, which is `0x0000001E` in the startup context
+  bytes 12..15 = zero
+
+`func_020C4C78` submits operation 7 or 8 depending on transfer-manager
+state. The binary proves this exact data layout and request path; it does not
+name the field meanings or prove that the request is a persistent save write.
+
+Confidence:
+  CONFIRMED: byte locations, literal references, alignment, comparison length,
+             and template construction.
+  STRONGLY SUPPORTED: the sequence marks a software record format used by more
+                      than one path.
+  UNKNOWN: device/vendor identity or product meaning.
+

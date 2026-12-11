@@ -1,0 +1,44 @@
+base_address: 33554432
+entry_function: 33556480
+build_info: 2976
+autoload_callback: 33557164
+overlay_signatures: 0
+encrypted: false
+compressed: true
+bss_start: 34631040
+bss_end: 34748928
+sdk_version: 67269937
+dsprot_state:
+  unencrypted:
+    version: "1.05"
+    encrypted_ranges:
+      - start_address: 34363072
+        end_address: 34363124
+        seed_key: 3942662774
+      - start_address: 34363184
+        end_address: 34363268
+        seed_key: 3942677066
+      - start_address: 34363388
+        end_address: 34363672
+        seed_key: 3942674626
+      - start_address: 34363764
+        end_address: 34363856
+        seed_key: 3942664046
+      - start_address: 34364020
+        end_address: 34364124
+        seed_key: 3942652257
+      - start_address: 34364296
+        end_address: 34364340
+        seed_key: 3942667540
+      - start_address: 34364516
+        end_address: 34364560
+        seed_key: 3942658820
+      - start_address: 34364736
+        end_address: 34364780
+        seed_key: 3942659342
+      - start_address: 34364956
+        end_address: 34365000
+        seed_key: 3942657678
+      - start_address: 34365164
+        end_address: 34365208
+        seed_key: 3942648225

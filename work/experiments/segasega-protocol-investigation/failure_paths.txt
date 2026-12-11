@@ -1,0 +1,102 @@
+Signature and transport failure paths
+=====================================
+
+1. Signature / response-word cases
+----------------------------------
+
+Function `func_020C46F0` at `0x020C46F0`; caller `func_020C4564` at
+`0x020C469C`.
+
+| Response condition | Return | Caller behavior |
+|---|---:|---|
+| Bytes 0..7 differ from `SEGASEGA` | 1 | At `0x020C46A0-0x020C46A4`, branches to `0x020C46BC`; does not call `func_020C5BDC` |
+| Bytes 0..7 match, word at +8 differs from `0x1E` | 2 | Same branch to `0x020C46BC`; does not call `func_020C5BDC` |
+| Both comparisons match and `func_020C5E70(0x320)` returns nonzero | 1 | Same branch to `0x020C46BC` |
+| Both comparisons match and `func_020C5E70(0x320)` returns zero | 0 | Calls `func_020C5BDC(0x320)`; its boolean result is written to context+0x30 |
+
+Every case then calls `func_020C5CB8(0x320)` and advances context+0x45C.
+The mismatch cases do not set the main context error field `+8`, do not return
+an error from `func_020C4564`, and do not initiate an alternate hardware read
+in the observed path. This is a branch distinction, not a proven fatal
+signature-failure path.
+
+2. ARM9 request failures
+-----------------------
+
+In `func_020C4564`:
+
+- If the one-byte operation-6 setup request via `func_0205616C` fails, it
+  stores status `3` at context+8, obtains an error value through
+  `func_02055A64`, and invokes the supplied callback at context+0x1C if
+  non-null. It returns the context object.
+- If the 16-byte `func_020C4BD0` request fails, it follows a parallel path:
+  sets context+8 to 3, obtains an error value, may call the callback, then
+  returns the context object.
+- Only a reported-success 16-byte request reaches the signature comparison.
+
+The ARM9 transfer manager checks descriptor status. Existing evidence shows
+status zero is treated as success, status 4 is retried while the retry counter
+allows, and other nonzero status is failure (`func_02056A34`).
+
+3. ARM7 worker permission/readiness paths
+-----------------------------------------
+
+Worker `0x0238B4A0`:
+
+- Clears descriptor status at `0x0238B520-0x0238B528`.
+- Tests the permission bit at `0x0238B534-0x0238B53C`.
+- If permission is absent, stores status 3 and routes to common event-11
+  completion (`0x0238B540-0x0238B548`).
+- For operation 6, dispatches through `0x0238B570` to `0x0238ACEC`.
+
+Operation-6 handler `0x0238ACEC`:
+
+- Calls readiness helper `0x0238AA0C`.
+- If it returns zero, `BEQ` at `0x0238AD04` branches to the function return
+  at `0x0238AD44`, skipping formatter and payload transfer.
+- This path does not set an error status. Since worker status was already
+  cleared to zero, common completion may signal ARM9 with status zero.
+- In the type-0 ARM9 path, status zero can lead to copying the staging
+  buffer to the caller’s stack buffer. The staging region is not cleared by the
+  cache invalidation routine. Consequently, stale bytes may reach the signature
+  comparison on this path.
+
+This is a static control-flow possibility, not evidence that the branch occurs
+on a real execution.
+
+4. Hardware polling and partial data
+------------------------------------
+
+The relevant loops have no visible timeout:
+
+- `0x0238AA80-0x0238AA88`: transfer helper polls A0 bit `0x80`.
+- `0x0238AADC-0x0238AAE4`: response callback polls A0 bit `0x80`.
+- `0x0238AB34-0x0238AB3C`: setup callback polls A0 bit `0x80`.
+
+If a later response poll never clears, the worker remains in the callback and
+does not reach normal completion. Stores from earlier callback iterations
+remain in memory; no rollback is present. If all polls return, N callbacks
+store N bytes. A stuck poll can therefore cause a partial physical write to
+the stage, but not a normally completed ARM9 copy.
+
+5. Interpretation of failures
+-----------------------------
+
+CONFIRMED:
+  - Explicit transfer/permission failures have distinct nonzero status paths.
+  - Signature mismatch and response-word mismatch are represented by return
+    values 1 and 2 and are treated identically by the immediate caller.
+  - The mismatch path continues through later callback processing and does not
+    itself set an error status.
+  - Poll loops do not show a timeout.
+
+STRONGLY SUPPORTED:
+  - The signature comparison gates initialization callback behavior.
+
+UNKNOWN:
+  - Whether mismatch means unsupported hardware, corrupt/stale data, an
+    incompatible save format, or another response class.
+  - Whether the subsequent callback groups are a fallback, cleanup, normal
+    notification, or another subsystem action.
+  - Whether mismatch affects later save access or gameplay outside the traced
+    initialization path.

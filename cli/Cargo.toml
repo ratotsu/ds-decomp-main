@@ -1,0 +1,65 @@
+
+[package]
+name = "ds-decomp-cli"
+version = "0.12.1"
+edition = "2024"
+authors = ["Aetias <aetias@outlook.com>"]
+license = "MIT"
+repository = "https://github.com/AetiasHax/ds-decomp"
+readme = "README.md"
+description = "Command-line toolkit for decompiling DS games."
+publish = false
+
+[[bin]]
+name = "dsd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+cpp_demangle = "0.5"
+ds-decomp = { path = "../lib" }
+ds-rom = "0.8"
+env_logger = "0.11"
+fxhash = "0.2"
+log = "0.4"
+objdiff-core = { git = "https://github.com/encounter/objdiff", version = "3.5", default-features = true, features = [
+  "config",
+  "serde",
+] }
+object = { git = "https://github.com/AetiasHax/object.git", branch = "dev", default-features = false, features = [
+  "elf",
+  "build",
+] }
+path-clean = "1.0"
+path-slash = "0.2"
+pathdiff = "0.2"
+serde = "1.0"
+serde_json = "1.0"
+serde-saphyr = "0.0"
+snafu = { version = "0.8", features = ["backtrace"] }
+tinytemplate = "1.2"
+typed-path = "0.12"
+unarm = { version = "2.2", default-features = false, features = [
+  "arm",
+  "thumb",
+  "v5te",
+] }
+strum = "0.28.0"
+num-traits = "0.2"
+ratatui = "0.30"
+crossterm = "0.29"
+similar = "3.1.1"
+
+[dev-dependencies]
+reqwest = { version = "0.13", features = ["blocking"] }
+zip = "8.1"
+
+[lints.clippy]
+from_str_radix_10 = "allow"
+new_without_default = "allow"
+comparison_chain = "allow"
+len_without_is_empty = "allow"
+module_inception = "allow"
+if_same_then_else = "allow"

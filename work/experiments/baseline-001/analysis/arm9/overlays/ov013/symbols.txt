@@ -1,0 +1,144 @@
+func_ov013_02123a00 kind:function(thumb,size=0x110) addr:0x02123a00
+func_ov013_02123b10 kind:function(thumb,size=0x64) addr:0x02123b10
+func_ov013_02123b74 kind:function(thumb,size=0x68) addr:0x02123b74
+func_ov013_02123bdc kind:function(thumb,size=0x1c) addr:0x02123bdc
+func_ov013_02123bf8 kind:function(thumb,size=0xe) addr:0x02123bf8
+func_ov013_02123c08 kind:function(thumb,size=0x108) addr:0x02123c08
+func_ov013_02123d10 kind:function(thumb,size=0x40) addr:0x02123d10
+func_ov013_02123d50 kind:function(thumb,size=0x84) addr:0x02123d50
+func_ov013_02123dd4 kind:function(thumb,size=0x2) addr:0x02123dd4
+func_ov013_02123dd8 kind:function(thumb,size=0xc) addr:0x02123dd8
+func_ov013_02123de4 kind:function(thumb,size=0x22) addr:0x02123de4
+func_ov013_02123e08 kind:function(thumb,size=0xc) addr:0x02123e08
+func_ov013_02123e14 kind:function(thumb,size=0x98) addr:0x02123e14
+func_ov013_02123eac kind:function(thumb,size=0x14) addr:0x02123eac
+func_ov013_02123ec0 kind:function(thumb,size=0x14) addr:0x02123ec0
+func_ov013_02123ed4 kind:function(thumb,size=0x14) addr:0x02123ed4
+func_ov013_02123ee8 kind:function(thumb,size=0x16) addr:0x02123ee8
+func_ov013_02123f00 kind:function(thumb,size=0x1c) addr:0x02123f00
+func_ov013_02123f1c kind:function(thumb,size=0xd0) addr:0x02123f1c
+func_ov013_02123fec kind:function(thumb,size=0x4c) addr:0x02123fec
+func_ov013_02124038 kind:function(thumb,size=0x50) addr:0x02124038
+func_ov013_02124088 kind:function(thumb,size=0x46) addr:0x02124088
+func_ov013_021240d0 kind:function(thumb,size=0x28) addr:0x021240d0
+func_ov013_021240f8 kind:function(thumb,size=0x1bc) addr:0x021240f8
+func_ov013_021242b4 kind:function(thumb,size=0x3a) addr:0x021242b4
+func_ov013_021242f0 kind:function(thumb,size=0x88) addr:0x021242f0
+func_ov013_02124378 kind:function(thumb,size=0x4) addr:0x02124378
+func_ov013_0212437c kind:function(thumb,size=0xc) addr:0x0212437c
+func_ov013_02124388 kind:function(thumb,size=0xc) addr:0x02124388
+func_ov013_02124394 kind:function(thumb,size=0x28) addr:0x02124394
+func_ov013_021243bc kind:function(thumb,size=0x20) addr:0x021243bc
+func_ov013_021243dc kind:function(thumb,size=0x30) addr:0x021243dc
+func_ov013_0212440c kind:function(thumb,size=0x18) addr:0x0212440c
+func_ov013_02124424 kind:function(thumb,size=0x14) addr:0x02124424
+func_ov013_02124438 kind:function(thumb,size=0x24) addr:0x02124438
+func_ov013_0212445c kind:function(thumb,size=0xb4) addr:0x0212445c
+func_ov013_02124510 kind:function(thumb,size=0x48) addr:0x02124510
+func_ov013_02124558 kind:function(thumb,size=0x12) addr:0x02124558
+func_ov013_0212456c kind:function(thumb,size=0x128) addr:0x0212456c
+func_ov013_02124694 kind:function(thumb,size=0x98) addr:0x02124694
+func_ov013_0212472c kind:function(thumb,size=0x598) addr:0x0212472c
+func_ov013_02124cc4 kind:function(thumb,size=0x28) addr:0x02124cc4
+func_ov013_02124cec kind:function(thumb,size=0xe) addr:0x02124cec
+data_ov013_02124cfc kind:data(any) addr:0x02124cfc
+data_ov013_02124d1c kind:data(any) addr:0x02124d1c
+data_ov013_02124d3c kind:data(any) addr:0x02124d3c
+data_ov013_02124d4c kind:data(any) addr:0x02124d4c
+data_ov013_02124d60 kind:data(any) addr:0x02124d60
+data_ov013_02124d68 kind:data(any) addr:0x02124d68
+data_ov013_02124d88 kind:data(any) addr:0x02124d88
+data_ov013_02124da8 kind:data(any) addr:0x02124da8
+data_ov013_02124dc8 kind:data(any) addr:0x02124dc8
+data_ov013_02124dd0 kind:data(any) addr:0x02124dd0
+data_ov013_02124dd8 kind:data(any) addr:0x02124dd8
+__sinit_ov013_02124df0 kind:function(thumb,size=0x20) addr:0x02124df0
+.p__sinit_ov013_02124df0 kind:data(word) addr:0x02124e10
+data_ov013_02124e28 kind:data(any) addr:0x02124e28
+data_ov013_02124e48 kind:data(any) addr:0x02124e48
+data_ov013_02124e68 kind:data(any) addr:0x02124e68
+data_ov013_02124e80 kind:bss addr:0x02124e80
+data_ov013_02124e8c kind:bss addr:0x02124e8c
+data_ov013_02124eac kind:bss addr:0x02124eac
+data_ov013_02124eb4 kind:bss addr:0x02124eb4
+data_ov013_02124ec0 kind:bss addr:0x02124ec0
+data_ov013_02125073 kind:bss addr:0x02125073 ambiguous
+data_ov013_021252c5 kind:bss addr:0x021252c5 ambiguous
+data_ov013_02125399 kind:bss addr:0x02125399 ambiguous
+data_ov013_0212540d kind:bss addr:0x0212540d ambiguous
+data_ov013_0212552d kind:bss addr:0x0212552d ambiguous
+data_ov013_021255cd kind:bss addr:0x021255cd ambiguous
+data_ov013_021256a9 kind:bss addr:0x021256a9 ambiguous
+data_ov013_021263b9 kind:bss addr:0x021263b9 ambiguous
+data_ov013_02126455 kind:bss addr:0x02126455 ambiguous
+data_ov013_02126471 kind:bss addr:0x02126471 ambiguous
+data_ov013_021264a9 kind:bss addr:0x021264a9 ambiguous
+data_ov013_02126685 kind:bss addr:0x02126685 ambiguous
+data_ov013_021266c5 kind:bss addr:0x021266c5 ambiguous
+data_ov013_02126eb1 kind:bss addr:0x02126eb1 ambiguous
+data_ov013_02126f4d kind:bss addr:0x02126f4d ambiguous
+data_ov013_02126fc5 kind:bss addr:0x02126fc5 ambiguous
+data_ov013_0212701d kind:bss addr:0x0212701d ambiguous
+data_ov013_0212707d kind:bss addr:0x0212707d ambiguous
+data_ov013_021270c9 kind:bss addr:0x021270c9 ambiguous
+data_ov013_02127271 kind:bss addr:0x02127271 ambiguous
+data_ov013_02127405 kind:bss addr:0x02127405 ambiguous
+data_ov013_02127465 kind:bss addr:0x02127465 ambiguous
+data_ov013_02127991 kind:bss addr:0x02127991 ambiguous
+data_ov013_02127a05 kind:bss addr:0x02127a05 ambiguous
+data_ov013_02127a39 kind:bss addr:0x02127a39 ambiguous
+data_ov013_021285a5 kind:bss addr:0x021285a5 ambiguous
+data_ov013_02128639 kind:bss addr:0x02128639 ambiguous
+data_ov013_02128685 kind:bss addr:0x02128685 ambiguous
+data_ov013_02129e95 kind:bss addr:0x02129e95 ambiguous
+data_ov013_02129f0d kind:bss addr:0x02129f0d ambiguous
+data_ov013_02129f61 kind:bss addr:0x02129f61 ambiguous
+data_ov013_0212c83d kind:bss addr:0x0212c83d ambiguous
+data_ov013_0212c89d kind:bss addr:0x0212c89d ambiguous
+data_ov013_0212c8dd kind:bss addr:0x0212c8dd ambiguous
+data_ov013_0212c929 kind:bss addr:0x0212c929 ambiguous
+data_ov013_0212c945 kind:bss addr:0x0212c945 ambiguous
+data_ov013_0212c94d kind:bss addr:0x0212c94d ambiguous
+data_ov013_0212c955 kind:bss addr:0x0212c955 ambiguous
+data_ov013_0212c9d1 kind:bss addr:0x0212c9d1 ambiguous
+data_ov013_0212ca01 kind:bss addr:0x0212ca01 ambiguous
+data_ov013_0212ce99 kind:bss addr:0x0212ce99 ambiguous
+data_ov013_0212cef5 kind:bss addr:0x0212cef5 ambiguous
+data_ov013_0212cfa9 kind:bss addr:0x0212cfa9 ambiguous
+data_ov013_0212cff5 kind:bss addr:0x0212cff5 ambiguous
+data_ov013_0212d051 kind:bss addr:0x0212d051 ambiguous
+data_ov013_0212d09d kind:bss addr:0x0212d09d ambiguous
+data_ov013_0212d115 kind:bss addr:0x0212d115 ambiguous
+data_ov013_0212d16d kind:bss addr:0x0212d16d ambiguous
+data_ov013_0212d20d kind:bss addr:0x0212d20d ambiguous
+data_ov013_0212dd19 kind:bss addr:0x0212dd19 ambiguous
+data_ov013_0212dd79 kind:bss addr:0x0212dd79 ambiguous
+data_ov013_0212ddc1 kind:bss addr:0x0212ddc1 ambiguous
+data_ov013_0212e7d1 kind:bss addr:0x0212e7d1 ambiguous
+data_ov013_0212e82d kind:bss addr:0x0212e82d ambiguous
+data_ov013_0212e871 kind:bss addr:0x0212e871 ambiguous
+data_ov013_0212fe2d kind:bss addr:0x0212fe2d ambiguous
+data_ov013_0212feb1 kind:bss addr:0x0212feb1 ambiguous
+data_ov013_0212fefd kind:bss addr:0x0212fefd ambiguous
+data_ov013_02130fa5 kind:bss addr:0x02130fa5 ambiguous
+data_ov013_02131011 kind:bss addr:0x02131011 ambiguous
+data_ov013_02131075 kind:bss addr:0x02131075 ambiguous
+data_ov013_02131501 kind:bss addr:0x02131501 ambiguous
+data_ov013_02131591 kind:bss addr:0x02131591 ambiguous
+data_ov013_021315ed kind:bss addr:0x021315ed ambiguous
+data_ov013_0213169d kind:bss addr:0x0213169d ambiguous
+data_ov013_0213171d kind:bss addr:0x0213171d ambiguous
+data_ov013_02131771 kind:bss addr:0x02131771 ambiguous
+data_ov013_021318bd kind:bss addr:0x021318bd ambiguous
+data_ov013_021318dd kind:bss addr:0x021318dd ambiguous
+data_ov013_021318f1 kind:bss addr:0x021318f1 ambiguous
+data_ov013_02132039 kind:bss addr:0x02132039 ambiguous
+data_ov013_02132089 kind:bss addr:0x02132089 ambiguous
+data_ov013_021320cd kind:bss addr:0x021320cd ambiguous
+data_ov013_02139ad9 kind:bss addr:0x02139ad9 ambiguous
+data_ov013_02139bb1 kind:bss addr:0x02139bb1 ambiguous
+data_ov013_02139bfd kind:bss addr:0x02139bfd ambiguous
+data_ov013_0213c865 kind:bss addr:0x0213c865 ambiguous
+data_ov013_0213c8bd kind:bss addr:0x0213c8bd ambiguous
+data_ov013_0213c8e9 kind:bss addr:0x0213c8e9 ambiguous
+data_ov013_02150fdd kind:bss addr:0x02150fdd ambiguous

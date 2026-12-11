@@ -1,0 +1,207 @@
+# ARM7 operation 7, 8 and 9 handler reconstruction
+
+## Dispatcher
+
+All three handler targets are verified in the ARM7 dispatcher at
+`0x0238B54C–0x0238B604`:
+
+- Operation 6 branch: `0x0238B5BC`, target `0x0238ACEC`.
+- Operation 7 branch: `0x0238B5D0`, target `0x0238AE10`.
+- Operation 8 branch: `0x0238B5E4`, target `0x0238AD58`.
+- Operation 9 branch: `0x0238B5F8`, target `0x0238AEC8`.
+
+Dispatcher argument preparation:
+
+- Load descriptor `+0x10` into r0.
+- Load descriptor `+0x0C` into r1.
+- Load descriptor `+0x14` into r2.
+- Call the handler.
+
+JP and USA ARM7 SHA-256 is identical: use address `0x02380000` for both.
+
+## Operation 7: `0x0238AE10`
+
+Boundary: `0x0238AE10–0x0238AEB8`.
+
+Input registers:
+
+- r0 from descriptor `+0x10`: offset/source argument.
+- r1 from descriptor `+0x0C`: source pointer/destination pointer.
+- r2 from descriptor `+0x14`: remaining count.
+
+Flow:
+
+1. Save r0/r1/r2 in sl/sb/r8.
+2. Call readiness `0x0238AA0C`.
+3. If it returns zero, branch to `0x0238AEB4`.
+4. Load the state pointer into r5 and `state+0x24` as chunk size r6.
+5. Compute alignment mask `r4 = chunk_size - 1`.
+6. Each chunk:
+   - `r7 = chunk_size - (offset & mask)`;
+   - clamp to remaining count;
+   - call `0x0238ABC0`;
+   - read `state+0x28`;
+   - set shared count to `state+28 + 1 + r7`;
+   - call setup formatter `0x0238ABF4(r0=offset, r1=0xA)`;
+   - call `0x0238AA48(r0=source, r1=0, r2=r7, r3=<literal>)`.
+   - call `0x0238A914(state+0x30, state+0x34)`;
+   - advance source and offset only if state `[0] == 0`;
+   - subtract chunk count and repeat.
+
+Direct instructions: `0x0238AE20–0x0238AEA8`.
+
+The source is treated by the setup/payload callback chain; operation 7 itself
+does not copy payload bytes directly with `ldr r0,[r1]` or `str r0,[r1]`.
+Chunking and formatter behavior are direct, while the exact payload callback
+action is indirect.
+
+The literal loaded at `0x0238AE74` points to pool value `0x03800F80` stored
+at `0x0238AEBC`. This is not a direct `0x0238AACC`/`0x0238AB5C` reference in
+the instruction stream.
+
+Status and early return:
+
+- Readiness zero -> return.
+- State zero is tested after `0x0238A914`; nonzero -> return.
+- No timeout or operation-result branch is visible in the chunk loop.
+
+## Operation 8: `0x0238AD58`
+
+Boundary: `0x0238AD58–0x0238AE00`.
+
+Input registers are identical to operation 7:
+
+- r0 offset/source argument
+- r1 source pointer/destination pointer
+- r2 count
+
+Flow:
+
+1. Call readiness `0x0238AA0C`.
+2. If zero, branch to `0x0238ADFC`.
+3. Load state pointer and chunk size from `state+0x24`.
+4. Each chunk calls `0x0238ABC0`.
+5. Sets shared count to `state+28 + 1 + chunk_count`.
+6. Calls `0x0238ABF4(r0=offset, r1=2)`.
+7. Calls `0x0238AA48(r0=source, r1=0, r2=chunk_count, r3=<literal>)`.
+8. Calls `0x0238A914(state+2C, 0)`.
+9. Advances source and offset when state `[0] == 0`.
+
+Direct instructions: `0x0238AD68–0x0238ADF8`.
+
+The literal loaded at `0x0238ADBC` points to pool value `0x03802924` stored
+at `0x0238AE0C`. This differs from operation 7 and has no direct code-address
+reference in the handler.
+
+The operation-8 selector is `2`, unlike operation-7's selector `0xA`. It is
+passed to `0x0238ABF4`; the function combines selector and setup mode to
+construct bytes. Operation 8 does not use the operation-6 selector `3`.
+
+Status and early return:
+
+- Readiness zero -> return.
+- `0x0238A914(state+2C,0)` result is tested through state `[0]`.
+- Nonzero state -> return before advancing.
+- No explicit status-code write is present in the operation loop.
+
+## Operation 9: `0x0238AEC8`
+
+Boundary: `0x0238AEC8–0x0238AF48`.
+
+Input:
+
+- r0 offset/source argument
+- r1 source pointer
+- r2 count
+
+Flow:
+
+1. Save r0/r1/r2.
+2. Call readiness `0x0238AA0C`.
+3. If zero, return at `0x0238AF44`.
+4. Load state pointer r4.
+5. Set state +0x10 to 1.
+6. Read `state+28`.
+7. Set shared count to `state+28 + 1 + count`.
+8. Set formatter selector `3`.
+9. Call setup formatter `0x0238ABF4(r0=offset,r1=3)`.
+10. Call `0x0238AA48(r0=source,r1=0,r2=count,r3=<literal>)`.
+11. If state `[0] == 0`, read global field `[r2+0x10]`:
+   - If zero, set state `[0] = 1`.
+
+Direct instructions: `0x0238AEC8–0x0238AF44`.
+
+The literal at `0x0238AF14` points to pool value `0x03802974` at
+`0x0238AF54`. It is not directly linked to a named callback in the baseline.
+
+Operation 9 differs from operations 7/8 by:
+
+- No chunk loop.
+- Uses the selector `3`.
+- Sets `state+0x10` to 1.
+- Can set state `[0]` to 1 based on a separate +0x10 field.
+- Uses count directly, not `state+24` or `state+20` as a chunk size.
+
+The +0x10 field is therefore a separate state flag, not an operation counter.
+Static evidence does not establish whether it represents success or a
+verification state.
+
+## Shared helper behavior
+
+`0x0238AA48`:
+
+- Stores callback arguments r0/r1 in a shared state.
+- Writes `0xA040` to AUXSPICNT.
+- Polls A0 bit 0x80 until clear.
+- Calls callback r6 via `bx r6`.
+- Decrements the remaining unit count.
+- Writes `0xA000` before the final unit.
+- Clears A0 if shared count reaches zero.
+
+Relevant instructions:
+
+- `0x0238AA58–0x0238AA68`
+- `0x0238AA70–0x0238AA88`
+- `0x0238AA8C–0x0238AA98`
+- `0x0238AAA4–0x0238AAB4`.
+
+Readiness `0x0238AA0C` calls state routine `0x0238A914(0,0x32)`. It changes
+state from 4 to 6 and returns zero; in that case, operation handlers 7/8/9
+take their early-return branches.
+
+No handler has a timeout. An indefinitely-busy A0 bit prevents completion.
+
+## Callback inventory
+
+`0x0238AB0C` setup callback:
+
+- Reads a byte at `[r0+4]`.
+- Writes its low byte to AUXSPIDATA.
+- Advances `[r0+4]`.
+- Polls A0 bit 0x80.
+- Reads but discards A2's setup-phase received halfword.
+
+`0x0238AACC` response callback:
+
+- Writes zero to A2.
+- Polls A0 bit 0x80.
+- Reads A2.
+- Stores only low byte at destination `[r0+8]`.
+- Advances `[r0+8]`.
+
+`0x0238AB5C` comparison callback:
+
+- Writes zero to A2.
+- Polls A0.
+- Reads A2 low byte.
+- Loads expected byte at `[r0+4]`.
+- Compares received and expected.
+- On mismatch, clears `[r0+0xC]` and possibly raises `[r0]` to 1.
+- Advances `[r0+4]`.
+
+The operation handlers do not directly call these functions by known
+function name. They pass indirect/trampoline literals into `0x0238AA48`.
+Therefore direct instruction evidence proves that the shared helper family
+is used, but exact callback mapping for operation 7/8/9 payload literals is
+UNKNOWN without an additional runtime or DTCM trampoline resolution.
+

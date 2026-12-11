@@ -1,0 +1,135 @@
+Startup comparison and consequences
+===================================
+
+JP call graph
+-------------
+
+`func_0200C95C`
+  -- BL at `0x0200CA6A` -->
+`func_02086EC0`
+  -- `mov r0,#0x1E` at `0x02086EF8`;
+     BL at `0x02086EFA` -->
+`func_020C47C0`
+  -- allocates `0x460` bytes when `data_021222B8` is null;
+     BL at `0x020C47F4` -->
+`func_020C4564`
+  -- context field +4 set from r1 at `0x020C4570`;
+  -- one-byte preflight via `func_0205616C` at `0x020C4636`;
+  -- requests 16 bytes to `sp+4` through `func_020C4BD0`
+     at `0x020C4672`;
+  -- calls `func_020C46F0` at `0x020C469C`.
+
+In `func_02086EC0` (address `0x02086EC0`), r0 is explicitly set to
+`0x1E`. `func_020C47C0` preserves it, then passes it as r1 to
+`func_020C4564`. The context store at `0x020C4570` makes
+`[context+4] = 0x0000001E`. This field is caller-provided, not loaded from the
+response.
+
+Signature-comparison control flow
+---------------------------------
+
+`func_020C46F0` (Thumb, `0x020C46F0-0x020C4727`):
+
+1. At `0x020C46F4`, loads the pointer to `data_020F574C` from the
+   PC-relative literal pool at `0x020C4728`.
+2. Sets comparison length 8 at `0x020C46F6`, keeps response pointer in r4,
+   and calls `func_02003F38` at `0x020C46FA`.
+3. If bytes 0..7 differ, returns 1 at `0x020C4702-0x020C4704`.
+4. If they match, loads context `[r5+4]` and response `[r4+8]` at
+   `0x020C4706-0x020C4708`, compares at `0x020C470A`, and returns 2 on
+   mismatch at `0x020C470E-0x020C4710`.
+5. If both comparisons match, calls `func_020C5E70(0x320)` at
+   `0x020C4712-0x020C4716`. A nonzero return becomes 1; zero becomes 0.
+
+Caller branches in `func_020C4564`:
+  - At `0x020C46A0-0x020C46A4`, results 1 and 2 branch to `0x020C46BC`.
+  - Those branches skip `func_020C5BDC(0x320)`.
+  - Return 0 calls `func_020C5BDC(0x320)` at `0x020C46AA` and writes its
+    boolean result to context `+0x30` at `0x020C46BA`.
+  - Every path calls `func_020C5CB8(0x320)` at `0x020C46C0`.
+  - Its return is shifted and added to context `+0x45C` before the function
+    returns.
+
+`func_020C5E70`, `func_020C5BDC`, and `func_020C5CB8` traverse callback
+registries. Their callback targets are dynamically held in registry data;
+the static evidence here does not justify naming those individual callbacks
+as save initialization, authentication, or hardware setup.
+
+Transport failures are different from signature mismatch. If either the
+one-byte preflight or 16-byte transfer fails, `func_020C4564` sets context
+status `+8` to 3, obtains an error through `func_02055A64`, may invoke the
+registered callback, and returns without the signature comparison. A signature
+mismatch itself does not set `+8` or abort this function.
+
+Persistent and later effects
+----------------------------
+
+`func_020C4564` stores its context pointer at `data_021222B8`. The context was
+initially zeroed, including `+0x30`; on the all-match path, the boolean from
+`func_020C5BDC` is written to `+0x30`. On mismatch, this success-only call is
+skipped and `+0x30` remains at its initialized value unless one of the
+registered callback paths changes it. Context `+0x45C` is updated after
+`func_020C5CB8` regardless of comparison result.
+
+The literal is reused outside the startup comparison:
+
+`func_020C50AC`
+  -- conditional call at `0x020C5120` -->
+`func_020C4AF4`
+  -- `func_020C4B0C` -->
+builds `SEGASEGA || context[+4] || 0x00000000` as a 16-byte local template,
+then passes it through `func_020C4C78`. That wrapper submits operation 7 or 8
+based on transfer-manager state. This is a separate record/template path,
+not a second call to `func_020C46F0`. The binary does not name the purpose of
+the operation-7/8 request.
+
+The startup comparison's direct consequences are therefore established:
+  - The registered callback pass `func_020C5BDC(0x320)` is conditional on
+    all comparisons succeeding.
+  - The registered callback pass `func_020C5CB8(0x320)` occurs on either
+    comparison branch.
+  - Context `+0x30` is assigned only on the success branch.
+  - The startup context remains reachable through `data_021222B8`.
+
+No direct instruction proves that failure disables saving, changes gameplay,
+or rejects the cartridge. The later use of the same record template is
+consistent with a record-format or storage-related subsystem but does not
+prove that this is a save-chip identifier.
+
+USA comparison and constant provenance
+--------------------------------------
+
+The USA raw ARM9 binary contains the corresponding path at shifted addresses:
+
+  `0x02086DEC`: `mov r0,#0x1E`
+  `0x02086DEE-0x02086DF2`: Thumb BL to `0x020C47EC`
+  `0x020C47F0`: raw Thumb instruction `mov r5,r0` preserves the `0x1E`
+  argument.
+  `0x020C481C`: raw Thumb instruction `mov r1,r5`.
+  `0x020C4820-0x020C4824`: BL to context initializer `0x020C45BC`.
+  `0x020C45C8`: raw Thumb instruction `str r1,[r5,#4]`.
+  `0x020C46EE-0x020C46F2`: BL to comparison routine `0x020C472C`.
+  `0x020C4730`: PC-relative LDR to literal at `0x020C4754`, which contains
+  pointer `0x020F5C44`.
+
+Thus USA independently supports the same constant provenance and comparison
+layout. This was decoded from `work/usa-extract/arm9/arm9.bin`; a USA
+disassembly output was not present in the workspace.
+
+Answer to "what does it identify?"
+----------------------------------
+
+CONFIRMED: It tests whether a response begins with an exact eight-byte value
+and has `0x1E` in the next 32-bit word, then uses that outcome to choose
+callback processing.
+
+STRONGLY SUPPORTED: The signature is a format marker for a 16-byte software
+record or record class. The same bytes and context value are assembled into a
+16-byte template in another operation path.
+
+POSSIBLE: That record may be associated with an external cartridge resource
+or compatibility condition.
+
+UNKNOWN: Whether the target is specifically a storage device, which device
+or vendor it is, why the word is `0x1E`, whether the check is authentication,
+and which later subsystem behavior depends on its result.
